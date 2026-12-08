@@ -3,18 +3,38 @@
 
   const MODE_PVP = 1;
   const MODE_CPU = 2;
+  const MODE_ONLINE = 3;
 
   const elements = {
     engineStatus: document.getElementById("engine-status"),
     welcomeScreen: document.getElementById("welcome-screen"),
+    onlineMenuScreen: document.getElementById("online-menu-screen"),
+    lobbyScreen: document.getElementById("lobby-screen"),
     gameScreen: document.getElementById("game-screen"),
+
     btnModePvp: document.getElementById("btn-mode-pvp"),
     btnModeCpu: document.getElementById("btn-mode-cpu"),
+    btnModeOnline: document.getElementById("btn-mode-online"),
+
+    inputPlayerName: document.getElementById("input-player-name"),
+    inputRoomCode: document.getElementById("input-room-code"),
+    btnCreateRoom: document.getElementById("btn-create-room"),
+    formJoinRoom: document.getElementById("form-join-room"),
+    btnJoinRoom: document.getElementById("btn-join-room"),
+    btnOnlineBack: document.getElementById("btn-online-back"),
+    onlineErrorBanner: document.getElementById("online-error-banner"),
+
+    lobbyRoomCode: document.getElementById("lobby-room-code"),
+    btnCopyCode: document.getElementById("btn-copy-code"),
+    btnCopyLink: document.getElementById("btn-copy-link"),
+    btnLobbyCancel: document.getElementById("btn-lobby-cancel"),
+
     scoreCardX: document.getElementById("score-card-x"),
     scoreCardO: document.getElementById("score-card-o"),
     scoreX: document.getElementById("score-x"),
     scoreO: document.getElementById("score-o"),
     scoreDraws: document.getElementById("score-draws"),
+    scoreLabelX: document.getElementById("score-label-x"),
     scoreLabelO: document.getElementById("score-label-o"),
     turnChip: document.getElementById("turn-chip"),
     turnText: document.getElementById("turn-text"),
@@ -33,10 +53,18 @@
     btnResetScores: document.getElementById("btn-reset-scores")
   };
 
+  let activeMode = MODE_PVP;
   let currentState = null;
   let previousGrid = Array(9).fill(" ");
   let isBusy = false;
   let cpuAnimationTimer = null;
+
+  /* Etat du mode multijoueur en ligne */
+  let ws = null;
+  let wsKeepAliveTimer = null;
+  let mySymbol = null;
+  let currentRoomCode = null;
+  let opponentLeft = false;
 
   function createSymbolSvg(symbol, animate) {
     const ns = "http://www.w3.org/2000/svg";
@@ -89,6 +117,44 @@
     }
   }
 
+  function hideAllScreens() {
+    elements.welcomeScreen.classList.add("hidden");
+    elements.onlineMenuScreen.classList.add("hidden");
+    elements.lobbyScreen.classList.add("hidden");
+    elements.gameScreen.classList.add("hidden");
+  }
+
+  function showWelcomeScreen() {
+    if (cpuAnimationTimer !== null) {
+      clearTimeout(cpuAnimationTimer);
+      cpuAnimationTimer = null;
+    }
+    leaveOnlineSession();
+    isBusy = false;
+    clearError();
+    clearOnlineError();
+    hideAllScreens();
+    elements.welcomeScreen.classList.remove("hidden");
+  }
+
+  function showOnlineMenuScreen() {
+    clearOnlineError();
+    hideAllScreens();
+    elements.onlineMenuScreen.classList.remove("hidden");
+  }
+
+  function showLobbyScreen(roomCode) {
+    clearOnlineError();
+    elements.lobbyRoomCode.textContent = roomCode;
+    hideAllScreens();
+    elements.lobbyScreen.classList.remove("hidden");
+  }
+
+  function showGameScreen() {
+    hideAllScreens();
+    elements.gameScreen.classList.remove("hidden");
+  }
+
   async function apiRequest(endpoint, method = "GET", payload = null) {
     const options = {
       method,
@@ -127,6 +193,16 @@
     elements.feedbackBanner.classList.add("hidden");
   }
 
+  function showOnlineError(message) {
+    elements.onlineErrorBanner.textContent = message;
+    elements.onlineErrorBanner.classList.remove("hidden");
+  }
+
+  function clearOnlineError() {
+    elements.onlineErrorBanner.textContent = "";
+    elements.onlineErrorBanner.classList.add("hidden");
+  }
+
   function updateScores(scores) {
     if (!scores) return;
     elements.scoreX.textContent = String(scores.X ?? 0);
@@ -158,7 +234,6 @@
     elements.winStrikeLine.setAttribute("x2", String(end.x));
     elements.winStrikeLine.setAttribute("y2", String(end.y));
 
-    /* Force le redéclenchement de l'animation SVG */
     elements.winStrike.classList.add("hidden");
     void elements.winStrike.getBoundingClientRect();
     elements.winStrike.classList.remove("hidden");
@@ -166,7 +241,9 @@
 
   function renderBoard(state, overrideGrid = null, forceThinking = false) {
     const grid = overrideGrid || state.grid;
-    const isPlaying = state.status === "playing" && !forceThinking && !isBusy;
+    const isOnline = activeMode === MODE_ONLINE;
+    const isMyTurn = !isOnline || (state.currentPlayer === mySymbol && !opponentLeft);
+    const isPlaying = state.status === "playing" && !forceThinking && !isBusy && isMyTurn;
     const winSet = new Set(state.status === "won" && !forceThinking ? state.winningLine : []);
 
     const cells = elements.board.querySelectorAll(".cell");
@@ -192,6 +269,8 @@
           ghost.className = "cell-ghost";
           ghost.appendChild(createSymbolSvg(state.currentPlayer, false));
           btn.appendChild(ghost);
+        } else if (state.status === "playing" && !isMyTurn) {
+          btn.classList.add("is-locked");
         }
       }
 
@@ -207,13 +286,32 @@
     previousGrid = [...grid];
   }
 
-  function renderStatusAndEndgame(state, forceThinking = false) {
-    const isCpuMode = state.mode === MODE_CPU;
+  function updateControlsVisibility() {
+    const isOnline = activeMode === MODE_ONLINE;
+    elements.btnNewGame.classList.toggle("hidden", isOnline);
+    elements.btnResetScores.classList.toggle("hidden", isOnline);
+    elements.btnChangeMode.textContent = isOnline ? "Quitter la salle" : "Changer de mode";
+  }
 
-    elements.activeModeLabel.textContent = isCpuMode
-      ? "Mode Contre l'ordinateur"
-      : "Mode 2 Joueurs";
-    elements.scoreLabelO.textContent = isCpuMode ? "Ordinateur (O)" : "Joueur O";
+  function renderStatusAndEndgame(state, forceThinking = false) {
+    const isOnline = activeMode === MODE_ONLINE;
+    const isCpuMode = !isOnline && state.mode === MODE_CPU;
+
+    updateControlsVisibility();
+
+    if (isOnline && state.players) {
+      const nameX = state.players.X || "Joueur 1";
+      const nameO = state.players.O || "Joueur 2";
+      elements.activeModeLabel.textContent = `En ligne · Salle ${state.code}`;
+      elements.scoreLabelX.textContent = mySymbol === "X" ? `${nameX} (Vous · X)` : `${nameX} (X)`;
+      elements.scoreLabelO.textContent = mySymbol === "O" ? `${nameO} (Vous · O)` : `${nameO} (O)`;
+    } else {
+      elements.activeModeLabel.textContent = isCpuMode
+        ? "Mode Contre l'ordinateur"
+        : "Mode 2 Joueurs";
+      elements.scoreLabelX.textContent = "Joueur X";
+      elements.scoreLabelO.textContent = isCpuMode ? "Ordinateur (O)" : "Joueur O";
+    }
 
     elements.scoreCardX.classList.remove("active-turn-x");
     elements.scoreCardO.classList.remove("active-turn-o");
@@ -228,12 +326,36 @@
       return;
     }
 
+    if (isOnline && opponentLeft) {
+      elements.turnChip.textContent = "!";
+      elements.turnChip.className = "turn-chip is-done";
+      elements.turnText.textContent = "Adversaire déconnecté";
+      elements.endgameBanner.classList.remove("hidden", "is-draw");
+      elements.endgameBanner.classList.add("is-draw");
+      elements.endgameKicker.textContent = "Connexion interrompue";
+      elements.endgameTitle.textContent = "Votre adversaire a quitté la partie.";
+      elements.btnReplay.classList.add("hidden");
+      elements.btnEndChangeMode.textContent = "Retour à l'accueil";
+      return;
+    }
+
+    elements.btnReplay.classList.remove("hidden");
+    elements.btnReplay.textContent = isOnline ? "Rejouer (Revanche)" : "Rejouer";
+    elements.btnEndChangeMode.textContent = isOnline ? "Quitter la salle" : "Changer de mode";
+
     if (state.status === "playing") {
       const player = state.currentPlayer;
       elements.turnChip.textContent = player;
       elements.turnChip.className = `turn-chip ${player === "X" ? "is-x" : "is-o"}`;
 
-      if (isCpuMode && player === "O") {
+      if (isOnline && state.players) {
+        if (player === mySymbol) {
+          elements.turnText.textContent = `C'est votre tour (${player})`;
+        } else {
+          const oppName = state.players[player] || `Joueur ${player}`;
+          elements.turnText.textContent = `Tour de ${oppName} (${player})...`;
+        }
+      } else if (isCpuMode && player === "O") {
         elements.turnText.textContent = "Tour de l'ordinateur (O)";
       } else {
         elements.turnText.textContent = `Tour du joueur ${player}`;
@@ -254,10 +376,16 @@
     elements.turnChip.className = "turn-chip is-done";
 
     if (state.status === "won") {
-      const winnerText =
-        isCpuMode && state.winner === "O"
-          ? "Victoire de l'ordinateur (O) !"
-          : `Victoire du joueur ${state.winner} !`;
+      let winnerText = `Victoire du joueur ${state.winner} !`;
+      if (isOnline && state.players) {
+        const winName = state.players[state.winner] || `Joueur ${state.winner}`;
+        winnerText =
+          state.winner === mySymbol
+            ? `Vous avez gagné (${winName}) !`
+            : `Victoire de ${winName} (${state.winner}) !`;
+      } else if (isCpuMode && state.winner === "O") {
+        winnerText = "Victoire de l'ordinateur (O) !";
+      }
 
       elements.turnText.textContent = winnerText;
       elements.endgameKicker.textContent = "Alignement gagnant";
@@ -281,28 +409,17 @@
     renderStatusAndEndgame(state);
   }
 
-  function showGameScreen() {
-    elements.welcomeScreen.classList.add("hidden");
-    elements.gameScreen.classList.remove("hidden");
-  }
-
-  function showWelcomeScreen() {
-    if (cpuAnimationTimer !== null) {
-      clearTimeout(cpuAnimationTimer);
-      cpuAnimationTimer = null;
-    }
-    isBusy = false;
-    clearError();
-    elements.gameScreen.classList.add("hidden");
-    elements.welcomeScreen.classList.remove("hidden");
-  }
-
-  async function startNewGame(mode) {
+  /* ======================================================================
+     Modes locaux (HTTP REST)
+     ====================================================================== */
+  async function startLocalGame(mode) {
     if (cpuAnimationTimer !== null) {
       clearTimeout(cpuAnimationTimer);
       cpuAnimationTimer = null;
     }
 
+    leaveOnlineSession();
+    activeMode = mode;
     isBusy = true;
     clearError();
     try {
@@ -318,7 +435,7 @@
     }
   }
 
-  async function handleCellClick(cell) {
+  async function handleLocalCellClick(cell) {
     if (isBusy || !currentState || currentState.status !== "playing") {
       return;
     }
@@ -329,7 +446,6 @@
     try {
       const nextState = await apiRequest("/api/move", "POST", { cell });
 
-      /* En mode ordinateur, on affiche brièvement le coup humain X avant de révéler la réponse O renvoyée par le C */
       if (nextState.mode === MODE_CPU && nextState.computerMove !== null) {
         const intermediateGrid = [...nextState.grid];
         intermediateGrid[nextState.computerMove - 1] = " ";
@@ -360,7 +476,7 @@
   }
 
   async function handleResetScores() {
-    if (isBusy) return;
+    if (isBusy || activeMode === MODE_ONLINE) return;
     clearError();
     try {
       const state = await apiRequest("/api/reset-scores", "POST", {});
@@ -370,22 +486,292 @@
     }
   }
 
+  /* ======================================================================
+     Mode en ligne (WebSockets + validation C côté serveur)
+     ====================================================================== */
+  function ensureWebSocket() {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      return Promise.resolve(ws);
+    }
+
+    if (ws && ws.readyState === WebSocket.CONNECTING) {
+      return new Promise((resolve, reject) => {
+        ws.addEventListener("open", () => resolve(ws), { once: true });
+        ws.addEventListener("error", () => reject(new Error("Connexion WebSocket impossible.")), { once: true });
+      });
+    }
+
+    return new Promise((resolve, reject) => {
+      const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const wsUrl = `${wsProto}//${window.location.host}/ws`;
+      const socket = new WebSocket(wsUrl);
+      ws = socket;
+
+      let settled = false;
+
+      socket.addEventListener("open", () => {
+        settled = true;
+        setEngineOnline(true);
+        startClientKeepAlive();
+        resolve(socket);
+      });
+
+      socket.addEventListener("message", (event) => {
+        handleWsMessage(event.data);
+      });
+
+      socket.addEventListener("error", () => {
+        if (!settled) {
+          settled = true;
+          reject(new Error("Impossible de joindre le serveur WebSocket."));
+        }
+      });
+
+      socket.addEventListener("close", () => {
+        stopClientKeepAlive();
+        if (ws === socket) {
+          ws = null;
+        }
+        if (activeMode === MODE_ONLINE && currentRoomCode && !opponentLeft) {
+          if (!elements.lobbyScreen.classList.contains("hidden")) {
+            showOnlineMenuScreen();
+            showOnlineError("La connexion avec le serveur a été interrompue.");
+          } else if (!elements.gameScreen.classList.contains("hidden")) {
+            showError("Connexion perdue avec le serveur. Veuillez retourner à l'accueil.");
+          }
+        }
+      });
+    });
+  }
+
+  function startClientKeepAlive() {
+    stopClientKeepAlive();
+    wsKeepAliveTimer = setInterval(() => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "ping" }));
+      }
+    }, 25000);
+  }
+
+  function stopClientKeepAlive() {
+    if (wsKeepAliveTimer !== null) {
+      clearInterval(wsKeepAliveTimer);
+      wsKeepAliveTimer = null;
+    }
+  }
+
+  function sendWs(payload) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  }
+
+  function leaveOnlineSession() {
+    stopClientKeepAlive();
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      sendWs({ type: "leave_room" });
+      ws.close(1000, "Quitter");
+    }
+    ws = null;
+    mySymbol = null;
+    currentRoomCode = null;
+    opponentLeft = false;
+  }
+
+  function handleWsMessage(rawText) {
+    let msg;
+    try {
+      msg = JSON.parse(rawText);
+    } catch {
+      return;
+    }
+
+    if (msg.type === "pong" || msg.type === "left_room") {
+      return;
+    }
+
+    if (msg.type === "error") {
+      isBusy = false;
+      if (!elements.onlineMenuScreen.classList.contains("hidden")) {
+        showOnlineError(msg.message);
+      } else {
+        showError(msg.message);
+        if (currentState) {
+          renderBoard(currentState);
+        }
+      }
+      return;
+    }
+
+    if (msg.type === "room_created") {
+      activeMode = MODE_ONLINE;
+      mySymbol = msg.symbol;
+      currentRoomCode = msg.roomCode;
+      opponentLeft = false;
+      previousGrid = Array(9).fill(" ");
+      currentState = msg.room;
+      showLobbyScreen(msg.roomCode);
+      return;
+    }
+
+    if (msg.type === "room_joined") {
+      activeMode = MODE_ONLINE;
+      mySymbol = msg.symbol;
+      currentRoomCode = msg.roomCode;
+      opponentLeft = false;
+      previousGrid = Array(9).fill(" ");
+      return;
+    }
+
+    if (msg.type === "room_state") {
+      const room = msg.room;
+      const isNewRound =
+        !currentState ||
+        (currentState.status !== "playing" && room.status === "playing") ||
+        room.grid.every((cell) => cell === " ");
+
+      if (isNewRound) {
+        previousGrid = Array(9).fill(" ");
+      }
+
+      isBusy = false;
+      opponentLeft = false;
+      clearError();
+      activeMode = MODE_ONLINE;
+      currentRoomCode = room.code;
+      showGameScreen();
+      renderFullState(room);
+      return;
+    }
+
+    if (msg.type === "opponent_left") {
+      isBusy = false;
+      opponentLeft = true;
+      showError(msg.message || "Votre adversaire a quitté la partie.");
+      if (currentState) {
+        renderFullState(currentState);
+      }
+    }
+  }
+
+  async function handleCreateRoom() {
+    clearOnlineError();
+    try {
+      await ensureWebSocket();
+      sendWs({
+        type: "create_room",
+        name: elements.inputPlayerName.value
+      });
+    } catch (err) {
+      showOnlineError(err.message);
+    }
+  }
+
+  async function handleJoinRoom(event) {
+    event.preventDefault();
+    clearOnlineError();
+    const code = elements.inputRoomCode.value.trim().toUpperCase();
+    if (!code) {
+      showOnlineError("Veuillez saisir un code de salle.");
+      elements.inputRoomCode.focus();
+      return;
+    }
+
+    try {
+      await ensureWebSocket();
+      sendWs({
+        type: "join_room",
+        code,
+        name: elements.inputPlayerName.value
+      });
+    } catch (err) {
+      showOnlineError(err.message);
+    }
+  }
+
+  async function copyWithFeedback(button, textToCopy, successLabel) {
+    const originalLabel = button.textContent;
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      button.textContent = successLabel;
+      setTimeout(() => {
+        button.textContent = originalLabel;
+      }, 1800);
+    } catch {
+      showOnlineError("Copie automatique bloquée par le navigateur.");
+    }
+  }
+
+  function handleCellClick(cell) {
+    if (activeMode === MODE_ONLINE) {
+      if (isBusy || !currentState || currentState.status !== "playing" || opponentLeft) {
+        return;
+      }
+      if (currentState.currentPlayer !== mySymbol) {
+        return;
+      }
+      clearError();
+      isBusy = true;
+      sendWs({ type: "move", cell });
+      return;
+    }
+
+    handleLocalCellClick(cell);
+  }
+
   async function init() {
     buildBoardCells();
 
-    elements.btnModePvp.addEventListener("click", () => startNewGame(MODE_PVP));
-    elements.btnModeCpu.addEventListener("click", () => startNewGame(MODE_CPU));
+    elements.btnModePvp.addEventListener("click", () => startLocalGame(MODE_PVP));
+    elements.btnModeCpu.addEventListener("click", () => startLocalGame(MODE_CPU));
+    elements.btnModeOnline.addEventListener("click", showOnlineMenuScreen);
+
+    elements.btnCreateRoom.addEventListener("click", handleCreateRoom);
+    elements.formJoinRoom.addEventListener("submit", handleJoinRoom);
+    elements.inputRoomCode.addEventListener("input", () => {
+      elements.inputRoomCode.value = elements.inputRoomCode.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    });
+    elements.btnOnlineBack.addEventListener("click", showWelcomeScreen);
+
+    elements.btnCopyCode.addEventListener("click", () => {
+      if (currentRoomCode) {
+        copyWithFeedback(elements.btnCopyCode, currentRoomCode, "Code copié !");
+      }
+    });
+    elements.btnCopyLink.addEventListener("click", () => {
+      if (currentRoomCode) {
+        const inviteUrl = `${window.location.origin}/?room=${encodeURIComponent(currentRoomCode)}`;
+        copyWithFeedback(elements.btnCopyLink, inviteUrl, "Lien copié !");
+      }
+    });
+    elements.btnLobbyCancel.addEventListener("click", showWelcomeScreen);
+
     elements.btnNewGame.addEventListener("click", () => {
-      const mode = currentState ? currentState.mode : MODE_PVP;
-      startNewGame(mode);
+      if (activeMode !== MODE_ONLINE) {
+        startLocalGame(currentState ? currentState.mode : MODE_PVP);
+      }
     });
     elements.btnReplay.addEventListener("click", () => {
-      const mode = currentState ? currentState.mode : MODE_PVP;
-      startNewGame(mode);
+      if (activeMode === MODE_ONLINE) {
+        if (!opponentLeft) {
+          clearError();
+          sendWs({ type: "rematch" });
+        }
+      } else {
+        startLocalGame(currentState ? currentState.mode : MODE_PVP);
+      }
     });
     elements.btnChangeMode.addEventListener("click", showWelcomeScreen);
     elements.btnEndChangeMode.addEventListener("click", showWelcomeScreen);
     elements.btnResetScores.addEventListener("click", handleResetScores);
+
+    /* Pré-remplissage si l'utilisateur ouvre un lien d'invitation ?room=XXXX */
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = (params.get("room") || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (roomParam) {
+      elements.inputRoomCode.value = roomParam.slice(0, 6);
+      showOnlineMenuScreen();
+    }
 
     try {
       const state = await apiRequest("/api/state", "GET");

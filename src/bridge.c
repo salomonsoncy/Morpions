@@ -200,6 +200,88 @@ static void handle_move_command(BridgeState *state, const char *arg) {
     print_state_json(state, true, NULL);
 }
 
+static bool parse_grid_token(const char *token, char grid[GRID_SIZE][GRID_SIZE]) {
+    int cell;
+
+    if (token == NULL || strlen(token) != TOTAL_CELLS) {
+        return false;
+    }
+
+    init_grid(grid);
+    for (cell = 1; cell <= TOTAL_CELLS; cell++) {
+        char ch = token[cell - 1];
+        int row, col;
+        cell_to_coords(cell, &row, &col);
+
+        if (ch == PLAYER_X || ch == PLAYER_O) {
+            grid[row][col] = ch;
+        } else if (ch == '_' || ch == EMPTY_CELL) {
+            grid[row][col] = EMPTY_CELL;
+        } else {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static void handle_check_move_command(const char *arg) {
+    BridgeState temp;
+    char buf[LINE_BUFFER_SIZE];
+    char *grid_tok;
+    char *player_tok;
+    char *cell_tok;
+    char player;
+    int cell = 0;
+
+    reset_game(&temp, MODE_TWO_PLAYERS);
+
+    if (arg == NULL || strlen(arg) >= sizeof(buf)) {
+        print_state_json(&temp, false, "Parametres CHECK_MOVE invalides.");
+        return;
+    }
+
+    strcpy(buf, arg);
+    grid_tok = strtok(buf, " \t");
+    player_tok = strtok(NULL, " \t");
+    cell_tok = strtok(NULL, " \t");
+
+    if (!parse_grid_token(grid_tok, temp.grid)) {
+        print_state_json(&temp, false, "Grille invalide pour CHECK_MOVE.");
+        return;
+    }
+
+    if (player_tok == NULL || strlen(player_tok) != 1 ||
+        (player_tok[0] != PLAYER_X && player_tok[0] != PLAYER_O)) {
+        print_state_json(&temp, false, "Symbole joueur invalide (attendu : X ou O).");
+        return;
+    }
+    player = player_tok[0];
+    temp.current_player = player;
+
+    if (!parse_int_arg(cell_tok, &cell) || cell < 1 || cell > TOTAL_CELLS) {
+        print_state_json(&temp, false, "Numero de case invalide (attendu : 1 a 9).");
+        return;
+    }
+
+    if (get_winning_line(temp.grid, PLAYER_X, temp.winning_line) ||
+        get_winning_line(temp.grid, PLAYER_O, temp.winning_line) ||
+        is_grid_full(temp.grid)) {
+        print_state_json(&temp, false, "La partie est deja terminee.");
+        return;
+    }
+
+    if (!is_cell_free(temp.grid, cell)) {
+        print_state_json(&temp, false, "Cette case est deja occupee.");
+        return;
+    }
+
+    temp.last_human_move = cell;
+    place_move(temp.grid, cell, player);
+    apply_turn_outcome(&temp, player);
+    print_state_json(&temp, true, NULL);
+}
+
 int main(void) {
     BridgeState state;
     char line[LINE_BUFFER_SIZE];
@@ -229,6 +311,8 @@ int main(void) {
             handle_new_command(&state, arg);
         } else if (strcmp(cmd, "MOVE") == 0) {
             handle_move_command(&state, arg);
+        } else if (strcmp(cmd, "CHECK_MOVE") == 0) {
+            handle_check_move_command(arg);
         } else if (strcmp(cmd, "STATE") == 0) {
             print_state_json(&state, true, NULL);
         } else if (strcmp(cmd, "QUIT") == 0) {

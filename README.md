@@ -1,9 +1,9 @@
 # Jeu de Morpion (Tic-Tac-Toe) — Backend C99 & Front-End Web
 
-Application complète implémentant le jeu du Morpion pour 2 joueurs humains ou contre l'ordinateur (mode bonus), composée :
-1. D'un **moteur métier en C99** (`src/morpion.c`, `include/morpion.h`) utilisable en console (`src/main.c`) ou via une passerelle JSON (`src/bridge.c`).
-2. D'une **passerelle HTTP en Python 3** (`server/app.py`, bibliothèque standard uniquement) écoutant sur `0.0.0.0` et sur le port dynamique `PORT` (défaut `8000`).
-3. D'un **front-end web** (`frontend/index.html`, `frontend/styles.css`, `frontend/app.js`).
+Application complète implémentant le jeu du Morpion pour 2 joueurs en local, contre l'ordinateur (mode bonus), ou **en ligne en temps réel entre amis** via WebSockets, composée :
+1. D'un **moteur métier en C99** (`src/morpion.c`, `include/morpion.h`) utilisable en console (`src/main.c`) ou via une passerelle JSON (`src/bridge.c` avec validation sans état `CHECK_MOVE` pour les parties en ligne).
+2. D'une **passerelle HTTP + WebSocket en Python 3** (`server/app.py`, `server/ws.py`, `server/rooms.py`, bibliothèque standard uniquement) écoutant sur `0.0.0.0` et sur le port dynamique `PORT` (défaut `8000`).
+3. D'un **front-end web** (`frontend/index.html`, `frontend/styles.css`, `frontend/app.js`) compatible `ws://` en local et `wss://` sur Render.
 
 ---
 
@@ -18,7 +18,9 @@ morpion-c/
 │   ├── morpion.c          # Logique métier du jeu (grille, victoire, IA, saisies)
 │   └── bridge.c           # Passerelle JSON stdin/stdout pour le serveur web
 ├── server/
-│   └── app.py             # Serveur HTTP Python 3 (ecoute 0.0.0.0:$PORT)
+│   ├── app.py             # Serveur HTTP/WebSocket Python 3 (ecoute 0.0.0.0:$PORT)
+│   ├── ws.py              # Implémentation RFC 6455 WebSocket (keep-alive Render)
+│   └── rooms.py           # Salles en mémoire, codes courts et expiration 30 min
 ├── frontend/
 │   ├── index.html         # Structure sémantique de l'interface web
 │   ├── styles.css         # Styles, animations et responsive

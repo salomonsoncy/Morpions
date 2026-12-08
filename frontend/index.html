@@ -34,8 +34,8 @@
         <span class="badge">Nouvelle session</span>
         <h2 id="welcome-title">Choisissez votre mode de jeu</h2>
         <p>
-          Affrontez un ami sur le même écran ou défiez l'ordinateur. Toutes les règles,
-          validations et détections de victoire sont exécutées par le backend en C.
+          Affrontez un ami sur le même écran, défiez l'ordinateur ou jouez à distance
+          en ligne. Toutes les règles sont validées par le backend en C.
         </p>
       </div>
 
@@ -61,15 +61,114 @@
           </div>
           <span class="mode-cta">Défier</span>
         </button>
+
+        <button type="button" class="mode-card mode-card-online" id="btn-mode-online">
+          <div class="mode-icon mode-icon-online" aria-hidden="true">
+            <span>X</span><span>vs</span><span>WEB</span>
+          </div>
+          <div class="mode-content">
+            <h3>Jouer en ligne (Ami à distance)</h3>
+            <p>Créez une salle ou rejoignez un ami grâce à un code de partie.</p>
+          </div>
+          <span class="mode-cta">En ligne</span>
+        </button>
       </div>
     </section>
 
-    <!-- Écran de jeu principal -->
+    <!-- Sous-menu multijoueur en ligne -->
+    <section id="online-menu-screen" class="card welcome-card hidden" aria-labelledby="online-menu-title">
+      <div class="welcome-intro">
+        <span class="badge badge-online">Multijoueur temps réel</span>
+        <h2 id="online-menu-title">Jouer en ligne avec un ami</h2>
+        <p>Créez une salle pour obtenir un code d'invitation, ou entrez le code partagé par votre ami.</p>
+      </div>
+
+      <div class="field-group">
+        <label for="input-player-name" class="field-label">Votre pseudo (optionnel)</label>
+        <input
+          type="text"
+          id="input-player-name"
+          class="text-input"
+          maxlength="20"
+          placeholder="Ex : Alex"
+          autocomplete="nickname"
+        >
+      </div>
+
+      <div id="online-error-banner" class="feedback-banner hidden" role="alert"></div>
+
+      <div class="online-actions-grid">
+        <div class="online-box">
+          <h3>Héberger une partie</h3>
+          <p>Vous jouerez avec le symbole <strong class="mark-x">X</strong> et recevrez un code à partager.</p>
+          <button type="button" class="btn btn-primary btn-full" id="btn-create-room">
+            Créer une partie
+          </button>
+        </div>
+
+        <form class="online-box" id="form-join-room">
+          <h3>Rejoindre une partie</h3>
+          <p>Entrez le code reçu pour rejoindre en tant que <strong class="mark-o">O</strong>.</p>
+          <div class="join-row">
+            <input
+              type="text"
+              id="input-room-code"
+              class="text-input code-input"
+              maxlength="6"
+              placeholder="A7K2"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+            >
+            <button type="submit" class="btn btn-secondary" id="btn-join-room">
+              Rejoindre
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="online-footer">
+        <button type="button" class="btn btn-ghost" id="btn-online-back">Retour au menu</button>
+      </div>
+    </section>
+
+    <!-- Salon d'attente hôte -->
+    <section id="lobby-screen" class="card welcome-card hidden" aria-labelledby="lobby-title">
+      <div class="welcome-intro">
+        <span class="badge badge-online">Salle créée</span>
+        <h2 id="lobby-title">En attente de votre adversaire</h2>
+        <p>Partagez ce code ou le lien direct avec votre ami pour lancer la manche.</p>
+      </div>
+
+      <div class="room-code-card">
+        <span class="room-code-label">Code de la salle</span>
+        <div class="room-code-value" id="lobby-room-code">----</div>
+        <span class="room-role-hint">Vous incarnez <strong class="mark-x">X</strong></span>
+      </div>
+
+      <div class="copy-actions">
+        <button type="button" class="btn btn-primary" id="btn-copy-code">Copier le code</button>
+        <button type="button" class="btn btn-secondary" id="btn-copy-link">Copier le lien d'invitation</button>
+      </div>
+
+      <div class="waiting-indicator" aria-live="polite">
+        <span class="waiting-dots" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </span>
+        <span>En attente de votre ami...</span>
+      </div>
+
+      <div class="online-footer">
+        <button type="button" class="btn btn-ghost" id="btn-lobby-cancel">Annuler</button>
+      </div>
+    </section>
+
+    <!-- Écran de jeu principal (Local & En ligne) -->
     <section id="game-screen" class="game-layout hidden" aria-label="Zone de jeu">
       <!-- Tableau des scores -->
       <div class="scoreboard card" aria-label="Scores de la session">
         <div class="score-tile score-x" id="score-card-x">
-          <span class="score-label">Joueur X</span>
+          <span class="score-label" id="score-label-x">Joueur X</span>
           <strong class="score-value" id="score-x">0</strong>
         </div>
         <div class="score-tile score-draw">
@@ -91,7 +190,7 @@
         <div class="mode-tag" id="active-mode-label">Mode 2 Joueurs</div>
       </div>
 
-      <!-- Bannière d'erreur / message -->
+      <!-- Bannière d'erreur / déconnexion -->
       <div id="feedback-banner" class="feedback-banner hidden" role="alert"></div>
 
       <!-- Plateau 3x3 -->
@@ -104,8 +203,8 @@
         </svg>
       </div>
 
-      <!-- Bannière de fin de partie -->
-      <div id="endgame-banner" class="endgame-banner card hidden" aria-live="polite">
+      <!-- Bannière de fin de partie / déconnexion -->
+      <div id="endgame-banner" class="endgame-panel card hidden" aria-live="polite">
         <div class="endgame-copy">
           <span class="endgame-kicker" id="endgame-kicker">Partie terminée</span>
           <h2 id="endgame-title">Victoire du joueur X !</h2>

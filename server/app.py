@@ -17,8 +17,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+SERVER_DIR = Path(__file__).resolve().parent
+if str(SERVER_DIR) not in sys.path:
+    sys.path.insert(0, str(SERVER_DIR))
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+from rooms import OnlineRoomManager  # noqa: E402
+from ws import try_handshake  # noqa: E402
+
+
+PROJECT_ROOT = SERVER_DIR.parent
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 
 
@@ -123,6 +130,10 @@ class CEngineBridge:
             self.scores = {"X": 0, "O": 0, "draws": 0}
         return self.get_state()
 
+    def validate_online_move(self, grid: list[str], player: str, cell: int) -> dict[str, Any]:
+        grid_token = "".join("_" if ch == " " else ch for ch in grid)
+        return self._send_command(f"CHECK_MOVE {grid_token} {player} {cell}")
+
     def close(self) -> None:
         with self._lock:
             if self._process is not None and self._process.poll() is None:
@@ -135,10 +146,15 @@ class CEngineBridge:
                     self._process.kill()
 
 
-def make_handler(bridge: CEngineBridge) -> type[BaseHTTPRequestHandler]:
-    """Construit le gestionnaire HTTP lie au pont C."""
+def make_handler(
+    bridge: CEngineBridge,
+    room_manager: OnlineRoomManager,
+) -> type[BaseHTTPRequestHandler]:
+    """Construit le gestionnaire HTTP/WebSocket lie au pont C."""
 
     class MorpionRequestHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def log_message(self, format: str, *args: Any) -> None:
             # Logs discrets uniquement en cas d'erreur ou démarrage
             return
@@ -192,6 +208,24 @@ def make_handler(bridge: CEngineBridge) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/ws":
+                ws_conn = try_handshake(self)
+                if ws_conn is None:
+                    self._send_json(
+                        {"ok": False, "error": "Mise a niveau WebSocket requise."},
+                        HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+
+                room_manager.register_client(ws_conn)
+                try:
+                    for raw_text in ws_conn.iter_messages():
+                        room_manager.handle_raw_message(ws_conn, raw_text)
+                finally:
+                    room_manager.unregister_client(ws_conn)
+                    ws_conn.close()
+                return
+
             if parsed.path == "/healthz":
                 self._send_json({"ok": True, "status": "healthy"})
                 return
@@ -276,7 +310,13 @@ def main() -> int:
         print(f"Erreur d'initialisation du moteur C : {exc}", file=sys.stderr)
         return 1
 
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(bridge))
+    room_manager = OnlineRoomManager(bridge)
+
+    class MorpionHTTPServer(ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+
+    server = MorpionHTTPServer((args.host, args.port), make_handler(bridge, room_manager))
     actual_port = server.server_address[1]
     local_host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
     local_url = f"http://{local_host}:{actual_port}"
@@ -295,6 +335,7 @@ def main() -> int:
     except KeyboardInterrupt:
         print("\nArret du serveur Morpion...")
     finally:
+        room_manager.stop()
         server.server_close()
         bridge.close()
 
