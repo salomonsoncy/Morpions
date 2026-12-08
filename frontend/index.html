@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Morpion — Moteur C99 &amp; Interface Web</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="bg-orb bg-orb-1" aria-hidden="true"></div>
+  <div class="bg-orb bg-orb-2" aria-hidden="true"></div>
+
+  <main class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span class="mark-x">X</span>
+          <span class="mark-o">O</span>
+        </div>
+        <div>
+          <h1>Morpion</h1>
+          <p class="subtitle">Tic-Tac-Toe propulsé par le moteur C99</p>
+        </div>
+      </div>
+      <div class="engine-pill" id="engine-status" title="Connexion avec la passerelle et le binaire C">
+        <span class="status-dot"></span>
+        <span>Moteur C connecté</span>
+      </div>
+    </header>
+
+    <!-- Écran d'accueil / sélection du mode -->
+    <section id="welcome-screen" class="card welcome-card" aria-labelledby="welcome-title">
+      <div class="welcome-intro">
+        <span class="badge">Nouvelle session</span>
+        <h2 id="welcome-title">Choisissez votre mode de jeu</h2>
+        <p>
+          Affrontez un ami sur le même écran ou défiez l'ordinateur. Toutes les règles,
+          validations et détections de victoire sont exécutées par le backend en C.
+        </p>
+      </div>
+
+      <div class="mode-grid">
+        <button type="button" class="mode-card" id="btn-mode-pvp" data-mode="1">
+          <div class="mode-icon mode-icon-pvp" aria-hidden="true">
+            <span>X</span><span>vs</span><span>O</span>
+          </div>
+          <div class="mode-content">
+            <h3>Mode 2 Joueurs</h3>
+            <p>Tour par tour local : X commence, O répond.</p>
+          </div>
+          <span class="mode-cta">Jouer</span>
+        </button>
+
+        <button type="button" class="mode-card" id="btn-mode-cpu" data-mode="2">
+          <div class="mode-icon mode-icon-cpu" aria-hidden="true">
+            <span>X</span><span>vs</span><span>IA</span>
+          </div>
+          <div class="mode-content">
+            <h3>Contre l'ordinateur</h3>
+            <p>Vous incarnez X face aux coups aléatoires de l'ordinateur (O).</p>
+          </div>
+          <span class="mode-cta">Défier</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Écran de jeu principal -->
+    <section id="game-screen" class="game-layout hidden" aria-label="Zone de jeu">
+      <!-- Tableau des scores -->
+      <div class="scoreboard card" aria-label="Scores de la session">
+        <div class="score-tile score-x" id="score-card-x">
+          <span class="score-label">Joueur X</span>
+          <strong class="score-value" id="score-x">0</strong>
+        </div>
+        <div class="score-tile score-draw">
+          <span class="score-label">Matchs nuls</span>
+          <strong class="score-value" id="score-draws">0</strong>
+        </div>
+        <div class="score-tile score-o" id="score-card-o">
+          <span class="score-label" id="score-label-o">Joueur O</span>
+          <strong class="score-value" id="score-o">0</strong>
+        </div>
+      </div>
+
+      <!-- Barre d'état & actions -->
+      <div class="status-bar card">
+        <div class="turn-indicator" id="turn-indicator" aria-live="polite">
+          <span class="turn-chip" id="turn-chip">X</span>
+          <span id="turn-text">Tour du joueur X</span>
+        </div>
+        <div class="mode-tag" id="active-mode-label">Mode 2 Joueurs</div>
+      </div>
+
+      <!-- Bannière d'erreur / message -->
+      <div id="feedback-banner" class="feedback-banner hidden" role="alert"></div>
+
+      <!-- Plateau 3x3 -->
+      <div class="board-wrapper card">
+        <div class="board" id="board" role="grid" aria-label="Grille de Morpion 3 par 3">
+          <!-- Les 9 cases sont générées/hydratées par app.js -->
+        </div>
+        <svg class="win-strike hidden" id="win-strike" viewBox="0 0 300 300" aria-hidden="true">
+          <line id="win-strike-line" x1="0" y1="0" x2="0" y2="0" />
+        </svg>
+      </div>
+
+      <!-- Bannière de fin de partie -->
+      <div id="endgame-banner" class="endgame-banner card hidden" aria-live="polite">
+        <div class="endgame-copy">
+          <span class="endgame-kicker" id="endgame-kicker">Partie terminée</span>
+          <h2 id="endgame-title">Victoire du joueur X !</h2>
+        </div>
+        <div class="endgame-actions">
+          <button type="button" class="btn btn-primary" id="btn-replay">Rejouer</button>
+          <button type="button" class="btn btn-secondary" id="btn-end-change-mode">Changer de mode</button>
+        </div>
+      </div>
+
+      <!-- Contrôles persistants -->
+      <footer class="controls-bar">
+        <button type="button" class="btn btn-secondary" id="btn-new-game">Nouvelle partie</button>
+        <button type="button" class="btn btn-ghost" id="btn-change-mode">Changer de mode</button>
+        <button type="button" class="btn btn-ghost" id="btn-reset-scores">Réinitialiser les scores</button>
+      </footer>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

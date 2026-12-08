@@ -1,0 +1,244 @@
+#include "morpion.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define LINE_BUFFER_SIZE 256
+
+typedef enum {
+    GAME_PLAYING = 0,
+    GAME_WON = 1,
+    GAME_DRAW = 2
+} GameStatus;
+
+typedef struct {
+    char grid[GRID_SIZE][GRID_SIZE];
+    char current_player;
+    GameMode mode;
+    GameStatus status;
+    char winner;
+    int winning_line[3];
+    int last_human_move;
+    int last_computer_move;
+} BridgeState;
+
+static void reset_game(BridgeState *state, GameMode mode) {
+    init_grid(state->grid);
+    state->current_player = PLAYER_X;
+    state->mode = mode;
+    state->status = GAME_PLAYING;
+    state->winner = '\0';
+    state->winning_line[0] = 0;
+    state->winning_line[1] = 0;
+    state->winning_line[2] = 0;
+    state->last_human_move = 0;
+    state->last_computer_move = 0;
+}
+
+static const char *status_to_string(GameStatus status) {
+    switch (status) {
+        case GAME_WON:
+            return "won";
+        case GAME_DRAW:
+            return "draw";
+        default:
+            return "playing";
+    }
+}
+
+static void print_json_escaped(const char *str) {
+    putchar('"');
+    while (*str != '\0') {
+        if (*str == '"' || *str == '\\') {
+            putchar('\\');
+        }
+        putchar(*str);
+        str++;
+    }
+    putchar('"');
+}
+
+static void print_state_json(const BridgeState *state, bool ok, const char *error_msg) {
+    int cell;
+
+    printf("{\"ok\":%s", ok ? "true" : "false");
+    printf(",\"mode\":%d", (int)state->mode);
+    printf(",\"currentPlayer\":\"%c\"", state->current_player);
+    printf(",\"status\":\"%s\"", status_to_string(state->status));
+
+    if (state->winner != '\0') {
+        printf(",\"winner\":\"%c\"", state->winner);
+    } else {
+        printf(",\"winner\":null");
+    }
+
+    if (state->status == GAME_WON) {
+        printf(",\"winningLine\":[%d,%d,%d]",
+               state->winning_line[0], state->winning_line[1], state->winning_line[2]);
+    } else {
+        printf(",\"winningLine\":[]");
+    }
+
+    if (state->last_human_move > 0) {
+        printf(",\"humanMove\":%d", state->last_human_move);
+    } else {
+        printf(",\"humanMove\":null");
+    }
+
+    if (state->last_computer_move > 0) {
+        printf(",\"computerMove\":%d", state->last_computer_move);
+    } else {
+        printf(",\"computerMove\":null");
+    }
+
+    printf(",\"grid\":[");
+    for (cell = 1; cell <= TOTAL_CELLS; cell++) {
+        int row, col;
+        cell_to_coords(cell, &row, &col);
+        printf("%s\"%c\"", (cell > 1) ? "," : "", state->grid[row][col]);
+    }
+    printf("]");
+
+    if (error_msg != NULL) {
+        printf(",\"error\":");
+        print_json_escaped(error_msg);
+    } else {
+        printf(",\"error\":null");
+    }
+
+    printf("}\n");
+    fflush(stdout);
+}
+
+static bool parse_int_arg(const char *arg, int *out_val) {
+    char *endptr = NULL;
+    long val;
+
+    if (arg == NULL || *arg == '\0') {
+        return false;
+    }
+
+    errno = 0;
+    val = strtol(arg, &endptr, 10);
+    if (errno == ERANGE || endptr == arg) {
+        return false;
+    }
+    while (isspace((unsigned char)*endptr)) {
+        endptr++;
+    }
+    if (*endptr != '\0') {
+        return false;
+    }
+
+    *out_val = (int)val;
+    return true;
+}
+
+static void handle_new_command(BridgeState *state, const char *arg) {
+    int mode_val = MODE_TWO_PLAYERS;
+    if (arg != NULL && *arg != '\0') {
+        if (!parse_int_arg(arg, &mode_val) ||
+            (mode_val != MODE_TWO_PLAYERS && mode_val != MODE_VS_COMPUTER)) {
+            print_state_json(state, false, "Mode de jeu invalide (attendu : 1 ou 2).");
+            return;
+        }
+    }
+    reset_game(state, (GameMode)mode_val);
+    print_state_json(state, true, NULL);
+}
+
+static void apply_turn_outcome(BridgeState *state, char actor) {
+    if (get_winning_line(state->grid, actor, state->winning_line)) {
+        state->status = GAME_WON;
+        state->winner = actor;
+    } else if (is_grid_full(state->grid)) {
+        state->status = GAME_DRAW;
+    } else {
+        state->current_player = switch_player(actor);
+    }
+}
+
+static void handle_move_command(BridgeState *state, const char *arg) {
+    int cell = 0;
+
+    if (state->status != GAME_PLAYING) {
+        print_state_json(state, false, "La partie est deja terminee. Lancez une nouvelle partie.");
+        return;
+    }
+
+    if (!parse_int_arg(arg, &cell) || cell < 1 || cell > TOTAL_CELLS) {
+        print_state_json(state, false, "Numero de case invalide (attendu : 1 a 9).");
+        return;
+    }
+
+    if (!is_cell_free(state->grid, cell)) {
+        print_state_json(state, false, "Cette case est deja occupee.");
+        return;
+    }
+
+    state->last_human_move = cell;
+    state->last_computer_move = 0;
+
+    place_move(state->grid, cell, state->current_player);
+    apply_turn_outcome(state, state->current_player);
+
+    /* En mode contre l'ordinateur, l'ordinateur (O) joue immediatement si la partie continue */
+    if (state->mode == MODE_VS_COMPUTER &&
+        state->status == GAME_PLAYING &&
+        state->current_player == PLAYER_O) {
+        int cpu_cell = choose_computer_move(state->grid);
+        if (cpu_cell >= 1 && place_move(state->grid, cpu_cell, PLAYER_O)) {
+            state->last_computer_move = cpu_cell;
+            apply_turn_outcome(state, PLAYER_O);
+        }
+    }
+
+    print_state_json(state, true, NULL);
+}
+
+int main(void) {
+    BridgeState state;
+    char line[LINE_BUFFER_SIZE];
+
+    /* Initialisation unique du generateur pseudo-aleatoire pour toute la session */
+    srand((unsigned int)time(NULL));
+    reset_game(&state, MODE_TWO_PLAYERS);
+
+    while (fgets(line, sizeof(line), stdin) != NULL) {
+        char *cmd;
+        char *arg;
+        size_t len = strlen(line);
+
+        if (len > 0 && line[len - 1] != '\n' && !feof(stdin)) {
+            int ch;
+            while ((ch = getchar()) != '\n' && ch != EOF) {
+            }
+        }
+
+        cmd = strtok(line, " \t\r\n");
+        if (cmd == NULL) {
+            continue;
+        }
+        arg = strtok(NULL, "\r\n");
+
+        if (strcmp(cmd, "NEW") == 0) {
+            handle_new_command(&state, arg);
+        } else if (strcmp(cmd, "MOVE") == 0) {
+            handle_move_command(&state, arg);
+        } else if (strcmp(cmd, "STATE") == 0) {
+            print_state_json(&state, true, NULL);
+        } else if (strcmp(cmd, "QUIT") == 0) {
+            printf("{\"ok\":true,\"quit\":true}\n");
+            fflush(stdout);
+            break;
+        } else {
+            print_state_json(&state, false, "Commande inconnue.");
+        }
+    }
+
+    return EXIT_SUCCESS;
+}

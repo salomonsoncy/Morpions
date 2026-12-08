@@ -1,0 +1,21 @@
+# Evite de copier les binaires locaux Windows ou l'historique Git dans l'image Docker Linux
+.git
+.gitignore
+*.exe
+*.out
+*.o
+*.obj
+*.dll
+*.so
+morpion
+morpion_bridge
+test_morpion
+__pycache__
+*.pyc
+node_modules
+.env
+.env.*
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

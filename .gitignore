@@ -1,0 +1,38 @@
+# Binaires et artefacts de compilation C (compiles localement)
+*.exe
+*.out
+*.o
+*.obj
+*.dll
+*.so
+*.dylib
+morpion
+morpion_bridge
+test_morpion
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Node.js (si outils ajoutes ulterieurement)
+node_modules/
+
+# Variables d'environnement et secrets
+.env
+.env.*
+!.env.example
+
+# Fichiers temporaires et systeme
+*.tmp
+*.temp
+*.log
+*.swp
+*~
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

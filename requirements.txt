@@ -1,0 +1,2 @@
+# Le serveur HTTP (server/app.py) utilise uniquement la bibliotheque standard Python 3.
+# Aucune dependance externe requise.
