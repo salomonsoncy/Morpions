@@ -183,6 +183,138 @@ char switch_player(char current_player) {
     return (current_player == PLAYER_X) ? PLAYER_O : PLAYER_X;
 }
 
+static int find_immediate_winning_move(char grid[GRID_SIZE][GRID_SIZE], char player) {
+    int cell;
+
+    for (cell = 1; cell <= TOTAL_CELLS; cell++) {
+        if (is_cell_free(grid, cell)) {
+            int row;
+            int col;
+            bool wins;
+
+            cell_to_coords(cell, &row, &col);
+            grid[row][col] = player;
+            wins = check_win(grid, player);
+            grid[row][col] = EMPTY_CELL;
+
+            if (wins) {
+                return cell;
+            }
+        }
+    }
+
+    return -1;
+}
+
+static int minimax_score(
+    char grid[GRID_SIZE][GRID_SIZE],
+    int depth,
+    bool is_maximizing,
+    int alpha,
+    int beta,
+    char ai_player,
+    char human_player
+) {
+    int cell;
+
+    if (check_win(grid, ai_player)) {
+        return 10 - depth;
+    }
+    if (check_win(grid, human_player)) {
+        return depth - 10;
+    }
+    if (is_grid_full(grid)) {
+        return 0;
+    }
+
+    if (is_maximizing) {
+        int best = -1000;
+        for (cell = 1; cell <= TOTAL_CELLS; cell++) {
+            if (is_cell_free(grid, cell)) {
+                int row;
+                int col;
+                int score;
+
+                cell_to_coords(cell, &row, &col);
+                grid[row][col] = ai_player;
+                score = minimax_score(grid, depth + 1, false, alpha, beta, ai_player, human_player);
+                grid[row][col] = EMPTY_CELL;
+
+                if (score > best) {
+                    best = score;
+                }
+                if (best > alpha) {
+                    alpha = best;
+                }
+                if (beta <= alpha) {
+                    break;
+                }
+            }
+        }
+        return best;
+    } else {
+        int best = 1000;
+        for (cell = 1; cell <= TOTAL_CELLS; cell++) {
+            if (is_cell_free(grid, cell)) {
+                int row;
+                int col;
+                int score;
+
+                cell_to_coords(cell, &row, &col);
+                grid[row][col] = human_player;
+                score = minimax_score(grid, depth + 1, true, alpha, beta, ai_player, human_player);
+                grid[row][col] = EMPTY_CELL;
+
+                if (score < best) {
+                    best = score;
+                }
+                if (best < beta) {
+                    beta = best;
+                }
+                if (beta <= alpha) {
+                    break;
+                }
+            }
+        }
+        return best;
+    }
+}
+
+static int choose_minimax_move(char grid[GRID_SIZE][GRID_SIZE], char ai_player) {
+    char human_player = switch_player(ai_player);
+    int best_score = -1000;
+    int best_moves[TOTAL_CELLS];
+    int best_count = 0;
+    int cell;
+
+    for (cell = 1; cell <= TOTAL_CELLS; cell++) {
+        if (is_cell_free(grid, cell)) {
+            int row;
+            int col;
+            int score;
+
+            cell_to_coords(cell, &row, &col);
+            grid[row][col] = ai_player;
+            score = minimax_score(grid, 0, false, -1000, 1000, ai_player, human_player);
+            grid[row][col] = EMPTY_CELL;
+
+            if (score > best_score) {
+                best_score = score;
+                best_moves[0] = cell;
+                best_count = 1;
+            } else if (score == best_score) {
+                best_moves[best_count++] = cell;
+            }
+        }
+    }
+
+    if (best_count == 0) {
+        return -1;
+    }
+
+    return best_moves[rand() % best_count];
+}
+
 int choose_computer_move(char grid[GRID_SIZE][GRID_SIZE]) {
     int free_cells[TOTAL_CELLS];
     int free_count = 0;
@@ -199,6 +331,46 @@ int choose_computer_move(char grid[GRID_SIZE][GRID_SIZE]) {
     }
 
     return free_cells[rand() % free_count];
+}
+
+int choose_computer_move_with_difficulty(
+    char grid[GRID_SIZE][GRID_SIZE],
+    AiDifficulty difficulty,
+    char ai_player
+) {
+    char opponent;
+    int tactical_move;
+
+    if (ai_player != PLAYER_X && ai_player != PLAYER_O) {
+        ai_player = PLAYER_O;
+    }
+    opponent = switch_player(ai_player);
+
+    if (is_grid_full(grid)) {
+        return -1;
+    }
+
+    switch (difficulty) {
+        case AI_EASY:
+            return choose_computer_move(grid);
+
+        case AI_MEDIUM:
+            tactical_move = find_immediate_winning_move(grid, ai_player);
+            if (tactical_move != -1) {
+                return tactical_move;
+            }
+            tactical_move = find_immediate_winning_move(grid, opponent);
+            if (tactical_move != -1) {
+                return tactical_move;
+            }
+            return choose_computer_move(grid);
+
+        case AI_HARD:
+            return choose_minimax_move(grid, ai_player);
+
+        default:
+            return choose_computer_move(grid);
+    }
 }
 
 bool read_int_in_range(const char *prompt, int min, int max, int *out_value) {
@@ -261,5 +433,21 @@ bool read_game_mode(GameMode *out_mode) {
     }
 
     *out_mode = (GameMode)choice;
+    return true;
+}
+
+bool read_ai_difficulty(AiDifficulty *out_difficulty) {
+    int choice;
+
+    printf("Choisissez le niveau de l'ordinateur :\n");
+    printf("  1. Facile (aleatoire)\n");
+    printf("  2. Moyen (tactique locale)\n");
+    printf("  3. Difficile (Minimax optimal)\n");
+
+    if (!read_int_in_range("Votre choix (1, 2 ou 3) : ", AI_EASY, AI_HARD, &choice)) {
+        return false;
+    }
+
+    *out_difficulty = (AiDifficulty)choice;
     return true;
 }

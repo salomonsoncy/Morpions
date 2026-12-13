@@ -9,6 +9,7 @@ int main(void) {
     char grid[GRID_SIZE][GRID_SIZE];
     char current_player = PLAYER_X;
     GameMode mode = MODE_TWO_PLAYERS;
+    AiDifficulty difficulty = AI_MEDIUM;
     bool game_over = false;
 
     /* Initialisation unique du generateur pseudo-aleatoire pour le mode ordinateur */
@@ -23,6 +24,11 @@ int main(void) {
         return EXIT_SUCCESS;
     }
 
+    if (mode == MODE_VS_COMPUTER && !read_ai_difficulty(&difficulty)) {
+        printf("\nFin de saisie detectee. Fermeture du programme.\n");
+        return EXIT_SUCCESS;
+    }
+
     init_grid(grid);
     printf("\nNumerotation des cases : 1-3 (haut), 4-6 (milieu), 7-9 (bas).\n");
 
@@ -32,7 +38,7 @@ int main(void) {
         display_grid(grid);
 
         if (mode == MODE_VS_COMPUTER && current_player == PLAYER_O) {
-            move = choose_computer_move(grid);
+            move = choose_computer_move_with_difficulty(grid, difficulty, PLAYER_O);
             printf("L'ordinateur (O) joue la case %d.\n", move);
         } else {
             if (!read_player_move(grid, current_player, &move)) {

@@ -66,9 +66,9 @@
           </div>
           <div class="mode-content">
             <h3>Contre l'ordinateur</h3>
-            <p>Vous incarnez X face aux coups aléatoires de l'ordinateur (O).</p>
+            <p>Affrontez l'IA en mode Facile, Moyen ou Difficile (Minimax).</p>
           </div>
-          <span class="mode-cta">Défier</span>
+          <span class="mode-cta">Configurer</span>
         </button>
 
         <button type="button" class="mode-card mode-card-online" id="btn-mode-online">
@@ -81,6 +81,46 @@
           </div>
           <span class="mode-cta">En ligne</span>
         </button>
+      </div>
+    </section>
+
+    <!-- Écran de configuration Joueur vs IA -->
+    <section id="cpu-menu-screen" class="card welcome-card hidden" aria-labelledby="cpu-menu-title">
+      <div class="welcome-intro">
+        <span class="badge">Joueur vs IA · Tic-Tac-Toes By Slmn</span>
+        <h2 id="cpu-menu-title">Choisissez le niveau de l'ordinateur</h2>
+        <p>Vous jouez avec <strong class="mark-x">X</strong> et commencez la partie face à l'IA (<strong class="mark-o">O</strong>).</p>
+      </div>
+
+      <div class="difficulty-grid" role="radiogroup" aria-label="Niveau de difficulté de l'IA">
+        <button type="button" class="difficulty-card" data-difficulty="easy" aria-pressed="false">
+          <div class="difficulty-head">
+            <span class="difficulty-name">Facile</span>
+            <span class="diff-pill diff-easy">Débutant</span>
+          </div>
+          <p>Coups quasi aléatoires, laisse passer des alignements et ne bloque pas systématiquement.</p>
+        </button>
+
+        <button type="button" class="difficulty-card is-selected" data-difficulty="medium" aria-pressed="true">
+          <div class="difficulty-head">
+            <span class="difficulty-name">Moyen</span>
+            <span class="diff-pill diff-medium">Équilibré</span>
+          </div>
+          <p>Joue les coups gagnants et bloque les menaces directes, mais reste faillible sur les pièges doubles.</p>
+        </button>
+
+        <button type="button" class="difficulty-card" data-difficulty="hard" aria-pressed="false">
+          <div class="difficulty-head">
+            <span class="difficulty-name">Difficile</span>
+            <span class="diff-pill diff-hard">Minimax</span>
+          </div>
+          <p>Algorithme Minimax optimal avec profondeur. Aucune erreur : au mieux match nul.</p>
+        </button>
+      </div>
+
+      <div class="cpu-menu-actions">
+        <button type="button" class="btn btn-primary btn-full" id="btn-start-cpu">Lancer la partie</button>
+        <button type="button" class="btn btn-ghost" id="btn-cpu-back">Retour au menu</button>
       </div>
     </section>
 
@@ -188,7 +228,10 @@
           <strong class="score-value" id="score-draws">0</strong>
         </div>
         <div class="score-tile score-o" id="score-card-o">
-          <span class="score-label" id="score-label-o">Joueur O</span>
+          <span class="score-label" id="score-label-o">
+            Joueur O
+          </span>
+          <span class="ai-diff-badge hidden" id="ai-diff-badge">Moyen</span>
           <strong class="score-value" id="score-o">0</strong>
         </div>
       </div>
@@ -200,6 +243,16 @@
           <span id="turn-text">Tour du joueur X</span>
         </div>
         <div class="mode-tag" id="active-mode-label">Mode 2 Joueurs</div>
+      </div>
+
+      <!-- Sélecteur rapide de niveau en mode IA -->
+      <div id="cpu-difficulty-bar" class="cpu-diff-bar card hidden" aria-label="Changer de difficulté IA">
+        <span class="cpu-diff-bar-label">Niveau IA :</span>
+        <div class="cpu-diff-pills">
+          <button type="button" class="cpu-diff-btn" data-difficulty="easy">Facile</button>
+          <button type="button" class="cpu-diff-btn is-active" data-difficulty="medium">Moyen</button>
+          <button type="button" class="cpu-diff-btn" data-difficulty="hard">Difficile</button>
+        </div>
       </div>
 
       <!-- Bannière d'erreur / déconnexion -->

@@ -135,6 +135,87 @@ static void test_computer_picks_only_free_cells(void) {
     }
 }
 
+static void test_ai_medium_and_hard_behavior(void) {
+    char grid[GRID_SIZE][GRID_SIZE];
+    int move;
+
+    /* 1. Moyen & Difficile prennent un coup gagnant immediat */
+    init_grid(grid);
+    assert(place_move(grid, 1, PLAYER_O));
+    assert(place_move(grid, 2, PLAYER_O));
+    assert(place_move(grid, 4, PLAYER_X));
+    assert(place_move(grid, 7, PLAYER_X));
+    move = choose_computer_move_with_difficulty(grid, AI_MEDIUM, PLAYER_O);
+    assert(move == 3);
+    move = choose_computer_move_with_difficulty(grid, AI_HARD, PLAYER_O);
+    assert(move == 3);
+
+    /* 2. Moyen & Difficile bloquent une menace immediate de X */
+    init_grid(grid);
+    assert(place_move(grid, 1, PLAYER_X));
+    assert(place_move(grid, 5, PLAYER_X));
+    assert(place_move(grid, 2, PLAYER_O));
+    move = choose_computer_move_with_difficulty(grid, AI_MEDIUM, PLAYER_O);
+    assert(move == 9);
+    move = choose_computer_move_with_difficulty(grid, AI_HARD, PLAYER_O);
+    assert(move == 9);
+
+    /* 3. Difficile (Minimax) repond au coin par le centre face a un premier coup en 1 */
+    init_grid(grid);
+    assert(place_move(grid, 1, PLAYER_X));
+    move = choose_computer_move_with_difficulty(grid, AI_HARD, PLAYER_O);
+    assert(move == 5);
+}
+
+static bool simulate_minimax_never_loses(
+    char grid[GRID_SIZE][GRID_SIZE],
+    char turn
+) {
+    int cell;
+
+    if (check_win(grid, PLAYER_X)) {
+        return false; /* Humain X a gagne -> echec de l'IA imbattable */
+    }
+    if (check_win(grid, PLAYER_O) || is_grid_full(grid)) {
+        return true;
+    }
+
+    if (turn == PLAYER_O) {
+        int ai_move = choose_computer_move_with_difficulty(grid, AI_HARD, PLAYER_O);
+        int row, col;
+        assert(ai_move >= 1 && ai_move <= TOTAL_CELLS);
+        cell_to_coords(ai_move, &row, &col);
+        grid[row][col] = PLAYER_O;
+        {
+            bool ok = simulate_minimax_never_loses(grid, PLAYER_X);
+            grid[row][col] = EMPTY_CELL;
+            return ok;
+        }
+    } else {
+        for (cell = 1; cell <= TOTAL_CELLS; cell++) {
+            if (is_cell_free(grid, cell)) {
+                int row, col;
+                bool ok;
+                cell_to_coords(cell, &row, &col);
+                grid[row][col] = PLAYER_X;
+                ok = simulate_minimax_never_loses(grid, PLAYER_O);
+                grid[row][col] = EMPTY_CELL;
+                if (!ok) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+}
+
+static void test_hard_ai_is_unbeatable(void) {
+    char grid[GRID_SIZE][GRID_SIZE];
+    init_grid(grid);
+    srand(123U);
+    assert(simulate_minimax_never_loses(grid, PLAYER_X));
+}
+
 int main(void) {
     test_init_and_availability();
     test_cell_to_coords();
@@ -142,6 +223,8 @@ int main(void) {
     test_all_eight_win_lines();
     test_draw_detection();
     test_computer_picks_only_free_cells();
+    test_ai_medium_and_hard_behavior();
+    test_hard_ai_is_unbeatable();
 
     printf("Tous les tests unitaires ont reussi !\n");
     return EXIT_SUCCESS;

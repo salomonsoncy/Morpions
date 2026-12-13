@@ -15,6 +15,12 @@ typedef enum {
     MODE_VS_COMPUTER = 2
 } GameMode;
 
+typedef enum {
+    AI_EASY = 1,
+    AI_MEDIUM = 2,
+    AI_HARD = 3
+} AiDifficulty;
+
 /* Initialise toutes les cases de la grille avec EMPTY_CELL. */
 void init_grid(char grid[GRID_SIZE][GRID_SIZE]);
 
@@ -45,6 +51,13 @@ char switch_player(char current_player);
 /* Choisit aleatoirement une case libre (1..9) pour l'ordinateur, ou -1 si la grille est pleine. */
 int choose_computer_move(char grid[GRID_SIZE][GRID_SIZE]);
 
+/* Choisit un coup pour l'IA selon la difficulte (1: Facile, 2: Moyen, 3: Difficile / Minimax). */
+int choose_computer_move_with_difficulty(
+    char grid[GRID_SIZE][GRID_SIZE],
+    AiDifficulty difficulty,
+    char ai_player
+);
+
 /* Lit un entier valide dans [min, max] depuis stdin. Retourne false en cas d'EOF. */
 bool read_int_in_range(const char *prompt, int min, int max, int *out_value);
 
@@ -53,5 +66,8 @@ bool read_player_move(char grid[GRID_SIZE][GRID_SIZE], char player, int *out_cel
 
 /* Demande le mode de jeu au demarrage (1: 2 joueurs, 2: contre ordinateur). */
 bool read_game_mode(GameMode *out_mode);
+
+/* Demande le niveau de difficulte de l'IA (1: Facile, 2: Moyen, 3: Difficile). */
+bool read_ai_difficulty(AiDifficulty *out_difficulty);
 
 #endif /* MORPION_H */

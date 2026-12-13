@@ -7,9 +7,16 @@
   const ROOM_CODE_LENGTH = 6;
   const BRAND_NAME = "Tic-Tac-Toes By Slmn";
 
+  const DIFFICULTY_LABELS = {
+    easy: "Facile",
+    medium: "Moyen",
+    hard: "Difficile"
+  };
+
   const elements = {
     engineStatus: document.getElementById("engine-status"),
     welcomeScreen: document.getElementById("welcome-screen"),
+    cpuMenuScreen: document.getElementById("cpu-menu-screen"),
     onlineMenuScreen: document.getElementById("online-menu-screen"),
     lobbyScreen: document.getElementById("lobby-screen"),
     gameScreen: document.getElementById("game-screen"),
@@ -17,6 +24,11 @@
     btnModePvp: document.getElementById("btn-mode-pvp"),
     btnModeCpu: document.getElementById("btn-mode-cpu"),
     btnModeOnline: document.getElementById("btn-mode-online"),
+
+    btnStartCpu: document.getElementById("btn-start-cpu"),
+    btnCpuBack: document.getElementById("btn-cpu-back"),
+    cpuDifficultyBar: document.getElementById("cpu-difficulty-bar"),
+    aiDiffBadge: document.getElementById("ai-diff-badge"),
 
     inputPlayerName: document.getElementById("input-player-name"),
     inputRoomCode: document.getElementById("input-room-code"),
@@ -58,6 +70,7 @@
   };
 
   let activeMode = MODE_PVP;
+  let selectedCpuDifficulty = "medium";
   let currentState = null;
   let previousGrid = Array(9).fill(" ");
   let isBusy = false;
@@ -138,9 +151,32 @@
 
   function hideAllScreens() {
     elements.welcomeScreen.classList.add("hidden");
+    elements.cpuMenuScreen.classList.add("hidden");
     elements.onlineMenuScreen.classList.add("hidden");
     elements.lobbyScreen.classList.add("hidden");
     elements.gameScreen.classList.add("hidden");
+  }
+
+  function setSelectedDifficulty(difficulty) {
+    if (!Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, difficulty)) {
+      return;
+    }
+    selectedCpuDifficulty = difficulty;
+    document.querySelectorAll(".difficulty-card").forEach((card) => {
+      const match = card.dataset.difficulty === difficulty;
+      card.classList.toggle("is-selected", match);
+      card.setAttribute("aria-pressed", match ? "true" : "false");
+    });
+    document.querySelectorAll(".cpu-diff-btn").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.difficulty === difficulty);
+    });
+  }
+
+  function showCpuMenuScreen() {
+    clearError();
+    setSelectedDifficulty(selectedCpuDifficulty);
+    hideAllScreens();
+    elements.cpuMenuScreen.classList.remove("hidden");
   }
 
   function showWelcomeScreen() {
@@ -312,18 +348,33 @@
     previousGrid = [...grid];
   }
 
-  function updateControlsVisibility() {
+  function updateControlsVisibility(state) {
     const isOnline = activeMode === MODE_ONLINE;
+    const isCpu = !isOnline && state && state.mode === MODE_CPU;
     elements.btnNewGame.classList.toggle("hidden", isOnline);
     elements.btnResetScores.classList.toggle("hidden", isOnline);
+    elements.cpuDifficultyBar.classList.toggle("hidden", !isCpu);
     elements.btnChangeMode.textContent = isOnline ? "Quitter la salle" : "Changer de mode";
   }
 
   function renderStatusAndEndgame(state, forceThinking = false) {
     const isOnline = activeMode === MODE_ONLINE;
     const isCpuMode = !isOnline && state.mode === MODE_CPU;
+    const activeDiff =
+      isCpuMode && Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, state.difficulty)
+        ? state.difficulty
+        : selectedCpuDifficulty;
+    const diffLabel = DIFFICULTY_LABELS[activeDiff] || "Moyen";
 
-    updateControlsVisibility();
+    updateControlsVisibility(state);
+
+    if (isCpuMode) {
+      setSelectedDifficulty(activeDiff);
+      elements.aiDiffBadge.textContent = diffLabel;
+      elements.aiDiffBadge.className = `ai-diff-badge is-${activeDiff}`;
+    } else {
+      elements.aiDiffBadge.className = "ai-diff-badge hidden";
+    }
 
     if (isOnline && state.players) {
       const nameX = state.players.X || "Joueur 1";
@@ -333,7 +384,7 @@
       elements.scoreLabelO.textContent = mySymbol === "O" ? `${nameO} (Vous · O)` : `${nameO} (O)`;
     } else {
       elements.activeModeLabel.textContent = isCpuMode
-        ? "Mode Contre l'ordinateur"
+        ? `Contre l'IA · ${diffLabel}`
         : "Mode 2 Joueurs";
       elements.scoreLabelX.textContent = "Joueur X";
       elements.scoreLabelO.textContent = isCpuMode ? "Ordinateur (O)" : "Joueur O";
@@ -444,7 +495,7 @@
   /* ======================================================================
      Modes locaux (HTTP REST)
      ====================================================================== */
-  async function startLocalGame(mode) {
+  async function startLocalGame(mode, difficulty = selectedCpuDifficulty) {
     if (cpuAnimationTimer !== null) {
       clearTimeout(cpuAnimationTimer);
       cpuAnimationTimer = null;
@@ -452,11 +503,15 @@
 
     leaveOnlineSession();
     activeMode = mode;
+    if (mode === MODE_CPU) {
+      setSelectedDifficulty(difficulty);
+    }
     isBusy = true;
     clearError();
     try {
       previousGrid = Array(9).fill(" ");
-      const state = await apiRequest("/api/new-game", "POST", { mode });
+      const body = mode === MODE_CPU ? { mode, difficulty: selectedCpuDifficulty } : { mode };
+      const state = await apiRequest("/api/new-game", "POST", body);
       isBusy = false;
       showGameScreen();
       renderFullState(state);
@@ -792,8 +847,27 @@
     buildBoardCells();
 
     elements.btnModePvp.addEventListener("click", () => startLocalGame(MODE_PVP));
-    elements.btnModeCpu.addEventListener("click", () => startLocalGame(MODE_CPU));
+    elements.btnModeCpu.addEventListener("click", showCpuMenuScreen);
     elements.btnModeOnline.addEventListener("click", showOnlineMenuScreen);
+
+    document.querySelectorAll(".difficulty-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        setSelectedDifficulty(card.dataset.difficulty);
+      });
+    });
+    elements.btnStartCpu.addEventListener("click", () => {
+      startLocalGame(MODE_CPU, selectedCpuDifficulty);
+    });
+    elements.btnCpuBack.addEventListener("click", showWelcomeScreen);
+
+    document.querySelectorAll(".cpu-diff-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const chosen = btn.dataset.difficulty;
+        if (chosen && activeMode === MODE_CPU) {
+          startLocalGame(MODE_CPU, chosen);
+        }
+      });
+    });
 
     elements.btnCreateRoom.addEventListener("click", handleCreateRoom);
     elements.formJoinRoom.addEventListener("submit", handleJoinRoom);

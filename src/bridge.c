@@ -20,6 +20,7 @@ typedef struct {
     char grid[GRID_SIZE][GRID_SIZE];
     char current_player;
     GameMode mode;
+    AiDifficulty difficulty;
     GameStatus status;
     char winner;
     int winning_line[3];
@@ -27,10 +28,11 @@ typedef struct {
     int last_computer_move;
 } BridgeState;
 
-static void reset_game(BridgeState *state, GameMode mode) {
+static void reset_game(BridgeState *state, GameMode mode, AiDifficulty difficulty) {
     init_grid(state->grid);
     state->current_player = PLAYER_X;
     state->mode = mode;
+    state->difficulty = difficulty;
     state->status = GAME_PLAYING;
     state->winner = '\0';
     state->winning_line[0] = 0;
@@ -38,6 +40,17 @@ static void reset_game(BridgeState *state, GameMode mode) {
     state->winning_line[2] = 0;
     state->last_human_move = 0;
     state->last_computer_move = 0;
+}
+
+static const char *difficulty_to_string(AiDifficulty difficulty) {
+    switch (difficulty) {
+        case AI_EASY:
+            return "easy";
+        case AI_HARD:
+            return "hard";
+        default:
+            return "medium";
+    }
 }
 
 static const char *status_to_string(GameStatus status) {
@@ -73,6 +86,7 @@ static void print_state_json(const BridgeState *state, bool ok, const char *erro
 
     printf("{\"ok\":%s", ok ? "true" : "false");
     printf(",\"mode\":%d", (int)state->mode);
+    printf(",\"difficulty\":\"%s\"", difficulty_to_string(state->difficulty));
     printf(",\"currentPlayer\":\"%c\"", state->current_player);
     printf(",\"status\":\"%s\"", status_to_string(state->status));
 
@@ -146,14 +160,43 @@ static bool parse_int_arg(const char *arg, int *out_val) {
 
 static void handle_new_command(BridgeState *state, const char *arg) {
     int mode_val = MODE_TWO_PLAYERS;
+    int diff_val = AI_MEDIUM;
+
     if (arg != NULL && *arg != '\0') {
-        if (!parse_int_arg(arg, &mode_val) ||
+        char buf[LINE_BUFFER_SIZE];
+        char *mode_tok;
+        char *diff_tok;
+
+        if (strlen(arg) >= sizeof(buf)) {
+            print_state_json(state, false, "Parametres NEW trop longs.");
+            return;
+        }
+
+        strcpy(buf, arg);
+        mode_tok = strtok(buf, " \t");
+        diff_tok = strtok(NULL, " \t");
+
+        if (strtok(NULL, " \t") != NULL) {
+            print_state_json(state, false, "Parametres NEW excedentaires.");
+            return;
+        }
+
+        if (!parse_int_arg(mode_tok, &mode_val) ||
             (mode_val != MODE_TWO_PLAYERS && mode_val != MODE_VS_COMPUTER)) {
             print_state_json(state, false, "Mode de jeu invalide (attendu : 1 ou 2).");
             return;
         }
+
+        if (diff_tok != NULL) {
+            if (!parse_int_arg(diff_tok, &diff_val) ||
+                diff_val < AI_EASY || diff_val > AI_HARD) {
+                print_state_json(state, false, "Niveau de difficulte invalide (attendu : 1, 2 ou 3).");
+                return;
+            }
+        }
     }
-    reset_game(state, (GameMode)mode_val);
+
+    reset_game(state, (GameMode)mode_val, (AiDifficulty)diff_val);
     print_state_json(state, true, NULL);
 }
 
@@ -196,7 +239,9 @@ static void handle_move_command(BridgeState *state, const char *arg) {
     if (state->mode == MODE_VS_COMPUTER &&
         state->status == GAME_PLAYING &&
         state->current_player == PLAYER_O) {
-        int cpu_cell = choose_computer_move(state->grid);
+        int cpu_cell = choose_computer_move_with_difficulty(
+            state->grid, state->difficulty, PLAYER_O
+        );
         if (cpu_cell >= 1 && place_move(state->grid, cpu_cell, PLAYER_O)) {
             state->last_computer_move = cpu_cell;
             apply_turn_outcome(state, PLAYER_O);
@@ -240,7 +285,7 @@ static void handle_check_move_command(const char *arg) {
     char player;
     int cell = 0;
 
-    reset_game(&temp, MODE_TWO_PLAYERS);
+    reset_game(&temp, MODE_TWO_PLAYERS, AI_MEDIUM);
 
     if (arg == NULL || strlen(arg) >= sizeof(buf)) {
         print_state_json(&temp, false, "Parametres CHECK_MOVE invalides.");
@@ -298,7 +343,7 @@ int main(void) {
 
     /* Initialisation unique du generateur pseudo-aleatoire pour toute la session */
     srand((unsigned int)time(NULL));
-    reset_game(&state, MODE_TWO_PLAYERS);
+    reset_game(&state, MODE_TWO_PLAYERS, AI_MEDIUM);
 
     while (fgets(line, sizeof(line), stdin) != NULL) {
         char *cmd;

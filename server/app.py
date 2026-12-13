@@ -32,6 +32,28 @@ FRONTEND_DIR = PROJECT_ROOT / "frontend"
 C_ENGINE_TIMEOUT_SECONDS = 1.5
 MAX_HTTP_BODY_BYTES = 16 * 1024
 
+AI_DIFFICULTY_MAP: dict[str, int] = {
+    "easy": 1,
+    "1": 1,
+    "medium": 2,
+    "2": 2,
+    "hard": 3,
+    "3": 3,
+}
+DEFAULT_AI_DIFFICULTY = 2
+
+
+def normalize_ai_difficulty(raw_difficulty: Any) -> int:
+    """Valide le niveau de difficulte ('easy'/'medium'/'hard' ou 1..3), defaut securise 'medium'."""
+    if isinstance(raw_difficulty, bool) or raw_difficulty is None:
+        return DEFAULT_AI_DIFFICULTY
+    if isinstance(raw_difficulty, int):
+        return raw_difficulty if raw_difficulty in (1, 2, 3) else DEFAULT_AI_DIFFICULTY
+    if isinstance(raw_difficulty, str):
+        key = raw_difficulty.strip().lower()
+        return AI_DIFFICULTY_MAP.get(key, DEFAULT_AI_DIFFICULTY)
+    return DEFAULT_AI_DIFFICULTY
+
 logging.basicConfig(
     level=logging.INFO,
     format="[%(asctime)s] %(levelname)s %(name)s: %(message)s",
@@ -167,8 +189,9 @@ class CEngineBridge:
     def get_state(self) -> dict[str, Any]:
         return self._send_command("STATE")
 
-    def new_game(self, mode: int) -> dict[str, Any]:
-        return self._send_command(f"NEW {mode}")
+    def new_game(self, mode: int, difficulty: int = DEFAULT_AI_DIFFICULTY) -> dict[str, Any]:
+        safe_diff = normalize_ai_difficulty(difficulty)
+        return self._send_command(f"NEW {mode} {safe_diff}")
 
     def play_move(self, cell: int) -> dict[str, Any]:
         return self._send_command(f"MOVE {cell}")
@@ -376,7 +399,8 @@ def make_handler(
                             HTTPStatus.BAD_REQUEST,
                         )
                         return
-                    result = bridge.new_game(mode)
+                    difficulty = normalize_ai_difficulty(body.get("difficulty"))
+                    result = bridge.new_game(mode, difficulty)
                     self._send_json(result, HTTPStatus.OK if result.get("ok") else HTTPStatus.BAD_REQUEST)
                     return
 

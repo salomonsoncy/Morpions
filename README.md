@@ -1,6 +1,6 @@
 # Tic-Tac-Toes By Slmn — Backend C99 & Front-End Web
 
-Application complète implémentant **Tic-Tac-Toes By Slmn** pour 2 joueurs en local, contre l'ordinateur, ou **en ligne en temps réel entre amis** via WebSockets sécurisés, composée :
+Application complète implémentant **Tic-Tac-Toes By Slmn** pour 2 joueurs en local, contre l'ordinateur (**Facile**, **Moyen**, **Difficile / Minimax**), ou **en ligne en temps réel entre amis** via WebSockets sécurisés, composée :
 1. D'un **moteur métier en C99** (`src/morpion.c`, `include/morpion.h`) utilisable en console (`src/main.c`) ou via une passerelle JSON (`src/bridge.c` avec validation sans état `CHECK_MOVE` pour les parties en ligne).
 2. D'une **passerelle HTTP + WebSocket sécurisée en Python 3** (`server/app.py`, `server/ws.py`, `server/rooms.py`, bibliothèque standard uniquement) appliquant une politique **Zero Trust** côté serveur, écoutant sur `0.0.0.0` et sur le port dynamique `PORT` (défaut `8000`).
 3. D'un **front-end web** (`frontend/index.html`, `frontend/styles.css`, `frontend/app.js`) compatible `ws://` en local et `wss://` sur Render.
