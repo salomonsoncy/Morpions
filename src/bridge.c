@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,10 +54,15 @@ static const char *status_to_string(GameStatus status) {
 static void print_json_escaped(const char *str) {
     putchar('"');
     while (*str != '\0') {
-        if (*str == '"' || *str == '\\') {
+        unsigned char ch = (unsigned char)*str;
+        if (ch == '"' || ch == '\\') {
             putchar('\\');
+            putchar(ch);
+        } else if (ch < 0x20) {
+            printf("\\u%04x", ch);
+        } else {
+            putchar(ch);
         }
-        putchar(*str);
         str++;
     }
     putchar('"');
@@ -124,7 +130,7 @@ static bool parse_int_arg(const char *arg, int *out_val) {
 
     errno = 0;
     val = strtol(arg, &endptr, 10);
-    if (errno == ERANGE || endptr == arg) {
+    if (errno == ERANGE || endptr == arg || val < INT_MIN || val > INT_MAX) {
         return false;
     }
     while (isspace((unsigned char)*endptr)) {
@@ -245,6 +251,10 @@ static void handle_check_move_command(const char *arg) {
     grid_tok = strtok(buf, " \t");
     player_tok = strtok(NULL, " \t");
     cell_tok = strtok(NULL, " \t");
+    if (strtok(NULL, " \t") != NULL) {
+        print_state_json(&temp, false, "Parametres CHECK_MOVE excedentaires.");
+        return;
+    }
 
     if (!parse_grid_token(grid_tok, temp.grid)) {
         print_state_json(&temp, false, "Grille invalide pour CHECK_MOVE.");
@@ -296,8 +306,12 @@ int main(void) {
         size_t len = strlen(line);
 
         if (len > 0 && line[len - 1] != '\n' && !feof(stdin)) {
-            int ch;
-            while ((ch = getchar()) != '\n' && ch != EOF) {
+            int ch = getchar();
+            if (ch != '\n' && ch != EOF) {
+                while ((ch = getchar()) != '\n' && ch != EOF) {
+                }
+                print_state_json(&state, false, "Ligne de commande trop longue.");
+                continue;
             }
         }
 

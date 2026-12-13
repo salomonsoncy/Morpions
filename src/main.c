@@ -15,7 +15,7 @@ int main(void) {
     srand((unsigned int)time(NULL));
 
     printf("========================================\n");
-    printf("        JEU DU MORPION (TIC-TAC-TOE)    \n");
+    printf("          TIC-TAC-TOES BY SLMN          \n");
     printf("========================================\n\n");
 
     if (!read_game_mode(&mode)) {

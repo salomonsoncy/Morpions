@@ -20,9 +20,9 @@ COPY frontend ./frontend
 COPY Makefile README.md ./
 
 # Compilation propre du moteur C et verification par les tests unitaires
-RUN gcc -std=c99 -Wall -Wextra -Werror -pedantic -Iinclude src/bridge.c src/morpion.c -o morpion_bridge \
-    && gcc -std=c99 -Wall -Wextra -Werror -pedantic -Iinclude src/main.c src/morpion.c -o morpion \
-    && gcc -std=c99 -Wall -Wextra -Werror -pedantic -Iinclude tests/test_morpion.c src/morpion.c -o test_morpion \
+RUN gcc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -Iinclude src/bridge.c src/morpion.c -o morpion_bridge \
+    && gcc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -Iinclude src/main.c src/morpion.c -o morpion \
+    && gcc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -Iinclude tests/test_morpion.c src/morpion.c -o test_morpion \
     && ./test_morpion \
     && rm -f test_morpion
 

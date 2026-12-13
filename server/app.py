@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Passerelle HTTP locale reliant le front-end web au moteur C Morpion."""
+"""Passerelle HTTP/WebSocket securisee pour Tic-Tac-Toes By Slmn."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 import mimetypes
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -24,9 +26,21 @@ if str(SERVER_DIR) not in sys.path:
 from rooms import OnlineRoomManager  # noqa: E402
 from ws import try_handshake  # noqa: E402
 
-
 PROJECT_ROOT = SERVER_DIR.parent
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
+
+C_ENGINE_TIMEOUT_SECONDS = 1.5
+MAX_HTTP_BODY_BYTES = 16 * 1024
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="[%(asctime)s] %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("tic_tac_toes.server")
+
+
+class _PayloadTooLargeError(Exception):
+    """Signale un corps HTTP depassant la taille maximale autorisee."""
 
 
 def find_bridge_binary() -> Path:
@@ -50,7 +64,7 @@ def find_bridge_binary() -> Path:
 
 
 class CEngineBridge:
-    """Gere un processus persistant morpion_bridge et les scores de session."""
+    """Gere le pont vers morpion_bridge avec timeout strict et isolation en ligne."""
 
     def __init__(self, binary_path: Path) -> None:
         self.binary_path = binary_path
@@ -75,6 +89,35 @@ class CEngineBridge:
         if self._process is None or self._process.poll() is not None:
             self._start_process()
 
+    def _kill_process_locked(self) -> None:
+        if self._process is not None:
+            try:
+                self._process.kill()
+                self._process.wait(timeout=1)
+            except Exception:
+                pass
+            self._process = None
+
+    def _readline_with_timeout(self, proc: subprocess.Popen[str]) -> str:
+        result_queue: queue.Queue[str] = queue.Queue(maxsize=1)
+
+        def _reader() -> None:
+            try:
+                assert proc.stdout is not None
+                result_queue.put(proc.stdout.readline())
+            except Exception:
+                result_queue.put("")
+
+        thread = threading.Thread(target=_reader, daemon=True)
+        thread.start()
+        try:
+            return result_queue.get(timeout=C_ENGINE_TIMEOUT_SECONDS)
+        except queue.Empty as exc:
+            self._kill_process_locked()
+            raise TimeoutError(
+                f"Le moteur C a depasse le delai maximal ({C_ENGINE_TIMEOUT_SECONDS}s)."
+            ) from exc
+
     def _send_command(self, command: str) -> dict[str, Any]:
         with self._lock:
             self._ensure_running()
@@ -85,20 +128,25 @@ class CEngineBridge:
             try:
                 self._process.stdin.write(command + "\n")
                 self._process.stdin.flush()
-                raw_line = self._process.stdout.readline()
+                raw_line = self._readline_with_timeout(self._process)
             except OSError:
+                self._kill_process_locked()
                 self._start_process()
                 assert self._process is not None
                 assert self._process.stdin is not None
                 assert self._process.stdout is not None
                 self._process.stdin.write(command + "\n")
                 self._process.stdin.flush()
-                raw_line = self._process.stdout.readline()
+                raw_line = self._readline_with_timeout(self._process)
 
             if not raw_line:
                 stderr_out = ""
-                if self._process.stderr is not None:
-                    stderr_out = self._process.stderr.read().strip()
+                if self._process is not None and self._process.stderr is not None:
+                    try:
+                        stderr_out = self._process.stderr.read().strip()
+                    except Exception:
+                        stderr_out = ""
+                self._kill_process_locked()
                 raise RuntimeError(
                     f"Le moteur C n'a renvoye aucune reponse. {stderr_out}".strip()
                 )
@@ -131,8 +179,48 @@ class CEngineBridge:
         return self.get_state()
 
     def validate_online_move(self, grid: list[str], player: str, cell: int) -> dict[str, Any]:
+        """Valide un coup en ligne dans un processus C isole et sans etat avec timeout."""
+        if (
+            not isinstance(grid, list)
+            or len(grid) != 9
+            or any(ch not in (" ", "X", "O") for ch in grid)
+            or player not in ("X", "O")
+            or not isinstance(cell, int)
+            or isinstance(cell, bool)
+            or cell < 1
+            or cell > 9
+        ):
+            return {"ok": False, "error": "Parametres de coup invalides."}
+
         grid_token = "".join("_" if ch == " " else ch for ch in grid)
-        return self._send_command(f"CHECK_MOVE {grid_token} {player} {cell}")
+        command_input = f"CHECK_MOVE {grid_token} {player} {cell}\nQUIT\n"
+        try:
+            completed = subprocess.run(
+                [str(self.binary_path)],
+                input=command_input,
+                text=True,
+                encoding="utf-8",
+                capture_output=True,
+                timeout=C_ENGINE_TIMEOUT_SECONDS,
+                cwd=str(PROJECT_ROOT),
+            )
+        except subprocess.TimeoutExpired:
+            logger.error("Timeout du binaire C lors de CHECK_MOVE.")
+            return {"ok": False, "error": "Delai de validation du moteur C depasse."}
+        except OSError as exc:
+            logger.error("Erreur d'execution du binaire C: %s", exc)
+            return {"ok": False, "error": "Moteur C indisponible."}
+
+        first_line = completed.stdout.splitlines()[0] if completed.stdout else ""
+        if not first_line:
+            return {"ok": False, "error": "Reponse vide du moteur C."}
+        try:
+            parsed = json.loads(first_line)
+        except json.JSONDecodeError:
+            return {"ok": False, "error": "Reponse JSON invalide du moteur C."}
+        if not isinstance(parsed, dict):
+            return {"ok": False, "error": "Format de reponse invalide du moteur C."}
+        return parsed
 
     def close(self) -> None:
         with self._lock:
@@ -144,6 +232,19 @@ class CEngineBridge:
                     self._process.wait(timeout=2)
                 except Exception:
                     self._process.kill()
+                finally:
+                    self._process = None
+
+
+def _extract_client_ip(handler: BaseHTTPRequestHandler) -> str:
+    forwarded_for = handler.headers.get("X-Forwarded-For", "").strip()
+    if forwarded_for:
+        first_ip = forwarded_for.split(",")[0].strip()
+        if first_ip:
+            return first_ip[:64]
+    if handler.client_address:
+        return str(handler.client_address[0])[:64]
+    return "unknown"
 
 
 def make_handler(
@@ -156,8 +257,12 @@ def make_handler(
         protocol_version = "HTTP/1.1"
 
         def log_message(self, format: str, *args: Any) -> None:
-            # Logs discrets uniquement en cas d'erreur ou démarrage
+            # Logs discrets uniquement en cas d'erreur ou demarrage
             return
+
+        def _send_security_headers(self) -> None:
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
 
         def _send_json(self, data: dict[str, Any], status: HTTPStatus = HTTPStatus.OK) -> None:
             body = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -165,6 +270,7 @@ def make_handler(
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self._send_security_headers()
             self.end_headers()
             self.wfile.write(body)
 
@@ -176,6 +282,8 @@ def make_handler(
                 return {}
             if content_length <= 0:
                 return {}
+            if content_length > MAX_HTTP_BODY_BYTES:
+                raise _PayloadTooLargeError()
             raw = self.rfile.read(content_length)
             try:
                 parsed = json.loads(raw.decode("utf-8"))
@@ -203,13 +311,15 @@ def make_handler(
             self.send_header("Content-Type", mime_type)
             self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-store")
+            self._send_security_headers()
             self.end_headers()
             self.wfile.write(content)
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             if parsed.path == "/ws":
-                ws_conn = try_handshake(self)
+                client_ip = _extract_client_ip(self)
+                ws_conn = try_handshake(self, client_ip=client_ip)
                 if ws_conn is None:
                     self._send_json(
                         {"ok": False, "error": "Mise a niveau WebSocket requise."},
@@ -217,10 +327,15 @@ def make_handler(
                     )
                     return
 
-                room_manager.register_client(ws_conn)
+                if not room_manager.register_client(ws_conn):
+                    ws_conn.close(1013, "Serveur temporairement sature")
+                    return
+
                 try:
                     for raw_text in ws_conn.iter_messages():
                         room_manager.handle_raw_message(ws_conn, raw_text)
+                except Exception as exc:
+                    logger.error("Erreur inattendue sur WebSocket (ip=%s): %s", client_ip, exc)
                 finally:
                     room_manager.unregister_client(ws_conn)
                     ws_conn.close()
@@ -243,12 +358,19 @@ def make_handler(
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
-            body = self._read_json_body()
+            try:
+                body = self._read_json_body()
+            except _PayloadTooLargeError:
+                self._send_json(
+                    {"ok": False, "error": "Requete trop volumineuse."},
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                )
+                return
 
             try:
                 if parsed.path == "/api/new-game":
                     mode = body.get("mode", 1)
-                    if not isinstance(mode, int) or mode not in (1, 2):
+                    if not isinstance(mode, int) or isinstance(mode, bool) or mode not in (1, 2):
                         self._send_json(
                             {"ok": False, "error": "Mode invalide (1 ou 2 attendu)."},
                             HTTPStatus.BAD_REQUEST,
@@ -260,7 +382,7 @@ def make_handler(
 
                 if parsed.path == "/api/move":
                     cell = body.get("cell")
-                    if not isinstance(cell, int) or isinstance(cell, bool):
+                    if not isinstance(cell, int) or isinstance(cell, bool) or cell < 1 or cell > 9:
                         self._send_json(
                             {"ok": False, "error": "Numero de case invalide (entier 1..9 attendu)."},
                             HTTPStatus.BAD_REQUEST,
@@ -297,7 +419,7 @@ def main() -> int:
     default_host = os.environ.get("HOST", "0.0.0.0").strip() or "0.0.0.0"
     default_port = _default_port()
 
-    parser = argparse.ArgumentParser(description="Serveur local Morpion C + Front-End Web")
+    parser = argparse.ArgumentParser(description="Serveur Tic-Tac-Toes By Slmn (Moteur C + Web)")
     parser.add_argument("--host", default=default_host, help="Adresse d'ecoute (defaut: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=default_port, help="Port HTTP (defaut: $PORT ou 8000)")
     parser.add_argument("--open", action="store_true", help="Ouvrir le navigateur automatiquement")
@@ -321,7 +443,7 @@ def main() -> int:
     local_host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
     local_url = f"http://{local_host}:{actual_port}"
     print(
-        f"Morpion Web pret sur http://{args.host}:{actual_port} "
+        f"Tic-Tac-Toes By Slmn pret sur http://{args.host}:{actual_port} "
         f"(acces local : {local_url} | moteur C : {binary_path.name})",
         flush=True,
     )
@@ -333,7 +455,7 @@ def main() -> int:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nArret du serveur Morpion...")
+        print("\nArret du serveur Tic-Tac-Toes By Slmn...")
     finally:
         room_manager.stop()
         server.server_close()

@@ -4,6 +4,8 @@
   const MODE_PVP = 1;
   const MODE_CPU = 2;
   const MODE_ONLINE = 3;
+  const ROOM_CODE_LENGTH = 6;
+  const BRAND_NAME = "Tic-Tac-Toes By Slmn";
 
   const elements = {
     engineStatus: document.getElementById("engine-status"),
@@ -25,8 +27,10 @@
     onlineErrorBanner: document.getElementById("online-error-banner"),
 
     lobbyRoomCode: document.getElementById("lobby-room-code"),
+    lobbyShareMessage: document.getElementById("lobby-share-message"),
     btnCopyCode: document.getElementById("btn-copy-code"),
     btnCopyLink: document.getElementById("btn-copy-link"),
+    btnCopyInvite: document.getElementById("btn-copy-invite"),
     btnLobbyCancel: document.getElementById("btn-lobby-cancel"),
 
     scoreCardX: document.getElementById("score-card-x"),
@@ -65,6 +69,21 @@
   let mySymbol = null;
   let currentRoomCode = null;
   let opponentLeft = false;
+  let connectionLost = false;
+
+  function sanitizeClientName(rawName) {
+    if (typeof rawName !== "string") {
+      return "";
+    }
+    return rawName
+      .slice(0, 200)
+      .replace(/<[^>]*>/g, "")
+      .replace(/[^\p{L}\p{N} ]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 20)
+      .trim();
+  }
 
   function createSymbolSvg(symbol, animate) {
     const ns = "http://www.w3.org/2000/svg";
@@ -104,7 +123,7 @@
   }
 
   function buildBoardCells() {
-    elements.board.innerHTML = "";
+    elements.board.replaceChildren();
     for (let cell = 1; cell <= 9; cell += 1) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -146,6 +165,7 @@
   function showLobbyScreen(roomCode) {
     clearOnlineError();
     elements.lobbyRoomCode.textContent = roomCode;
+    elements.lobbyShareMessage.textContent = `Rejoins ma partie sur ${BRAND_NAME} ! (Code : ${roomCode})`;
     hideAllScreens();
     elements.lobbyScreen.classList.remove("hidden");
   }
@@ -174,12 +194,13 @@
   }
 
   function setEngineOnline(online) {
+    const labelEl = elements.engineStatus.querySelector("span:last-child");
     if (online) {
       elements.engineStatus.classList.remove("offline");
-      elements.engineStatus.querySelector("span:last-child").textContent = "Moteur C connecté";
+      if (labelEl) labelEl.textContent = "Moteur C connecté";
     } else {
       elements.engineStatus.classList.add("offline");
-      elements.engineStatus.querySelector("span:last-child").textContent = "Moteur C hors ligne";
+      if (labelEl) labelEl.textContent = "Moteur C hors ligne";
     }
   }
 
@@ -223,6 +244,10 @@
   function renderWinningStrike(winningLine) {
     if (!winningLine || winningLine.length !== 3) {
       elements.winStrike.classList.add("hidden");
+      elements.winStrikeLine.setAttribute("x1", "0");
+      elements.winStrikeLine.setAttribute("y1", "0");
+      elements.winStrikeLine.setAttribute("x2", "0");
+      elements.winStrikeLine.setAttribute("y2", "0");
       return;
     }
 
@@ -242,8 +267,9 @@
   function renderBoard(state, overrideGrid = null, forceThinking = false) {
     const grid = overrideGrid || state.grid;
     const isOnline = activeMode === MODE_ONLINE;
-    const isMyTurn = !isOnline || (state.currentPlayer === mySymbol && !opponentLeft);
-    const isPlaying = state.status === "playing" && !forceThinking && !isBusy && isMyTurn;
+    const isDisconnected = isOnline && (opponentLeft || connectionLost);
+    const isMyTurn = !isOnline || (state.currentPlayer === mySymbol && !isDisconnected);
+    const isPlaying = state.status === "playing" && !forceThinking && !isBusy && isMyTurn && !isDisconnected;
     const winSet = new Set(state.status === "won" && !forceThinking ? state.winningLine : []);
 
     const cells = elements.board.querySelectorAll(".cell");
@@ -253,7 +279,7 @@
       const isOccupied = value === "X" || value === "O";
       const isNewMove = isOccupied && previousGrid[idx] !== value;
 
-      btn.innerHTML = "";
+      btn.replaceChildren();
       btn.className = "cell";
       btn.disabled = isOccupied || !isPlaying;
 
@@ -269,7 +295,7 @@
           ghost.className = "cell-ghost";
           ghost.appendChild(createSymbolSvg(state.currentPlayer, false));
           btn.appendChild(ghost);
-        } else if (state.status === "playing" && !isMyTurn) {
+        } else if (state.status === "playing" && (!isMyTurn || isDisconnected)) {
           btn.classList.add("is-locked");
         }
       }
@@ -322,24 +348,30 @@
       elements.turnText.textContent = "L'ordinateur réfléchit...";
       elements.scoreCardO.classList.add("active-turn-o");
       elements.endgameBanner.classList.add("hidden");
-      elements.winStrike.classList.add("hidden");
+      renderWinningStrike([]);
       return;
     }
 
-    if (isOnline && opponentLeft) {
+    if (isOnline && (opponentLeft || connectionLost)) {
       elements.turnChip.textContent = "!";
       elements.turnChip.className = "turn-chip is-done";
-      elements.turnText.textContent = "Adversaire déconnecté";
-      elements.endgameBanner.classList.remove("hidden", "is-draw");
+      elements.turnText.textContent = connectionLost
+        ? "Connexion interrompue"
+        : "Adversaire déconnecté";
+      elements.endgameBanner.classList.remove("hidden");
       elements.endgameBanner.classList.add("is-draw");
-      elements.endgameKicker.textContent = "Connexion interrompue";
-      elements.endgameTitle.textContent = "Votre adversaire a quitté la partie.";
+      elements.endgameKicker.textContent = "Session terminée";
+      elements.endgameTitle.textContent = connectionLost
+        ? "La connexion au serveur a été interrompue."
+        : "Votre adversaire a quitté la partie.";
       elements.btnReplay.classList.add("hidden");
+      elements.btnReplay.disabled = true;
       elements.btnEndChangeMode.textContent = "Retour à l'accueil";
       return;
     }
 
     elements.btnReplay.classList.remove("hidden");
+    elements.btnReplay.disabled = false;
     elements.btnReplay.textContent = isOnline ? "Rejouer (Revanche)" : "Rejouer";
     elements.btnEndChangeMode.textContent = isOnline ? "Quitter la salle" : "Changer de mode";
 
@@ -368,7 +400,7 @@
       }
 
       elements.endgameBanner.classList.add("hidden");
-      elements.winStrike.classList.add("hidden");
+      renderWinningStrike([]);
       return;
     }
 
@@ -398,7 +430,7 @@
       elements.endgameTitle.textContent = "Match nul ! Aucun gagnant.";
       elements.endgameBanner.classList.remove("hidden");
       elements.endgameBanner.classList.add("is-draw");
-      elements.winStrike.classList.add("hidden");
+      renderWinningStrike([]);
     }
   }
 
@@ -533,11 +565,17 @@
           ws = null;
         }
         if (activeMode === MODE_ONLINE && currentRoomCode && !opponentLeft) {
+          isBusy = false;
           if (!elements.lobbyScreen.classList.contains("hidden")) {
+            leaveOnlineSession();
             showOnlineMenuScreen();
             showOnlineError("La connexion avec le serveur a été interrompue.");
           } else if (!elements.gameScreen.classList.contains("hidden")) {
+            connectionLost = true;
             showError("Connexion perdue avec le serveur. Veuillez retourner à l'accueil.");
+            if (currentState) {
+              renderFullState(currentState);
+            }
           }
         }
       });
@@ -563,19 +601,31 @@
   function sendWs(payload) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
+      return true;
     }
+    return false;
   }
 
   function leaveOnlineSession() {
     stopClientKeepAlive();
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      sendWs({ type: "leave_room" });
-      ws.close(1000, "Quitter");
-    }
+    const activeSocket = ws;
     ws = null;
     mySymbol = null;
     currentRoomCode = null;
     opponentLeft = false;
+    connectionLost = false;
+    if (activeSocket) {
+      try {
+        if (activeSocket.readyState === WebSocket.OPEN) {
+          activeSocket.send(JSON.stringify({ type: "leave_room" }));
+          activeSocket.close(1000, "Quitter");
+        } else if (activeSocket.readyState === WebSocket.CONNECTING) {
+          activeSocket.close(1000, "Annule");
+        }
+      } catch {
+        /* Fermeture silencieuse sans erreur console */
+      }
+    }
   }
 
   function handleWsMessage(rawText) {
@@ -586,16 +636,22 @@
       return;
     }
 
+    if (!msg || typeof msg !== "object") {
+      return;
+    }
+
     if (msg.type === "pong" || msg.type === "left_room") {
       return;
     }
 
     if (msg.type === "error") {
       isBusy = false;
+      elements.btnReplay.disabled = false;
+      const errMsg = typeof msg.message === "string" ? msg.message : "Une erreur est survenue.";
       if (!elements.onlineMenuScreen.classList.contains("hidden")) {
-        showOnlineError(msg.message);
+        showOnlineError(errMsg);
       } else {
-        showError(msg.message);
+        showError(errMsg);
         if (currentState) {
           renderBoard(currentState);
         }
@@ -608,6 +664,7 @@
       mySymbol = msg.symbol;
       currentRoomCode = msg.roomCode;
       opponentLeft = false;
+      connectionLost = false;
       previousGrid = Array(9).fill(" ");
       currentState = msg.room;
       showLobbyScreen(msg.roomCode);
@@ -619,6 +676,7 @@
       mySymbol = msg.symbol;
       currentRoomCode = msg.roomCode;
       opponentLeft = false;
+      connectionLost = false;
       previousGrid = Array(9).fill(" ");
       return;
     }
@@ -636,6 +694,7 @@
 
       isBusy = false;
       opponentLeft = false;
+      connectionLost = false;
       clearError();
       activeMode = MODE_ONLINE;
       currentRoomCode = room.code;
@@ -647,7 +706,7 @@
     if (msg.type === "opponent_left") {
       isBusy = false;
       opponentLeft = true;
-      showError(msg.message || "Votre adversaire a quitté la partie.");
+      showError(typeof msg.message === "string" ? msg.message : "Votre adversaire a quitté la partie.");
       if (currentState) {
         renderFullState(currentState);
       }
@@ -656,11 +715,13 @@
 
   async function handleCreateRoom() {
     clearOnlineError();
+    const playerName = sanitizeClientName(elements.inputPlayerName.value);
+    elements.inputPlayerName.value = playerName;
     try {
       await ensureWebSocket();
       sendWs({
         type: "create_room",
-        name: elements.inputPlayerName.value
+        name: playerName
       });
     } catch (err) {
       showOnlineError(err.message);
@@ -671,18 +732,21 @@
     event.preventDefault();
     clearOnlineError();
     const code = elements.inputRoomCode.value.trim().toUpperCase();
-    if (!code) {
-      showOnlineError("Veuillez saisir un code de salle.");
+    if (code.length !== ROOM_CODE_LENGTH) {
+      showOnlineError(`Veuillez saisir un code de salle à ${ROOM_CODE_LENGTH} caractères.`);
       elements.inputRoomCode.focus();
       return;
     }
+
+    const playerName = sanitizeClientName(elements.inputPlayerName.value);
+    elements.inputPlayerName.value = playerName;
 
     try {
       await ensureWebSocket();
       sendWs({
         type: "join_room",
         code,
-        name: elements.inputPlayerName.value
+        name: playerName
       });
     } catch (err) {
       showOnlineError(err.message);
@@ -704,7 +768,7 @@
 
   function handleCellClick(cell) {
     if (activeMode === MODE_ONLINE) {
-      if (isBusy || !currentState || currentState.status !== "playing" || opponentLeft) {
+      if (isBusy || !currentState || currentState.status !== "playing" || opponentLeft || connectionLost) {
         return;
       }
       if (currentState.currentPlayer !== mySymbol) {
@@ -712,7 +776,12 @@
       }
       clearError();
       isBusy = true;
-      sendWs({ type: "move", cell });
+      if (!sendWs({ type: "move", cell })) {
+        isBusy = false;
+        connectionLost = true;
+        showError("Connexion perdue avec le serveur. Veuillez retourner à l'accueil.");
+        renderFullState(currentState);
+      }
       return;
     }
 
@@ -729,7 +798,10 @@
     elements.btnCreateRoom.addEventListener("click", handleCreateRoom);
     elements.formJoinRoom.addEventListener("submit", handleJoinRoom);
     elements.inputRoomCode.addEventListener("input", () => {
-      elements.inputRoomCode.value = elements.inputRoomCode.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      elements.inputRoomCode.value = elements.inputRoomCode.value
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "")
+        .slice(0, ROOM_CODE_LENGTH);
     });
     elements.btnOnlineBack.addEventListener("click", showWelcomeScreen);
 
@@ -744,6 +816,13 @@
         copyWithFeedback(elements.btnCopyLink, inviteUrl, "Lien copié !");
       }
     });
+    elements.btnCopyInvite.addEventListener("click", () => {
+      if (currentRoomCode) {
+        const inviteUrl = `${window.location.origin}/?room=${encodeURIComponent(currentRoomCode)}`;
+        const message = `Rejoins ma partie sur ${BRAND_NAME} ! Code : ${currentRoomCode} — ${inviteUrl}`;
+        copyWithFeedback(elements.btnCopyInvite, message, "Invitation copiée !");
+      }
+    });
     elements.btnLobbyCancel.addEventListener("click", showWelcomeScreen);
 
     elements.btnNewGame.addEventListener("click", () => {
@@ -753,9 +832,18 @@
     });
     elements.btnReplay.addEventListener("click", () => {
       if (activeMode === MODE_ONLINE) {
-        if (!opponentLeft) {
+        if (!isBusy && !opponentLeft && !connectionLost) {
           clearError();
-          sendWs({ type: "rematch" });
+          isBusy = true;
+          elements.btnReplay.disabled = true;
+          if (!sendWs({ type: "rematch" })) {
+            isBusy = false;
+            elements.btnReplay.disabled = false;
+            connectionLost = true;
+            if (currentState) {
+              renderFullState(currentState);
+            }
+          }
         }
       } else {
         startLocalGame(currentState ? currentState.mode : MODE_PVP);
@@ -765,11 +853,15 @@
     elements.btnEndChangeMode.addEventListener("click", showWelcomeScreen);
     elements.btnResetScores.addEventListener("click", handleResetScores);
 
-    /* Pré-remplissage si l'utilisateur ouvre un lien d'invitation ?room=XXXX */
+    window.addEventListener("pagehide", () => {
+      leaveOnlineSession();
+    });
+
+    /* Pré-remplissage si l'utilisateur ouvre un lien d'invitation ?room=XXXXXX */
     const params = new URLSearchParams(window.location.search);
     const roomParam = (params.get("room") || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (roomParam) {
-      elements.inputRoomCode.value = roomParam.slice(0, 6);
+      elements.inputRoomCode.value = roomParam.slice(0, ROOM_CODE_LENGTH);
       showOnlineMenuScreen();
     }
 
@@ -777,7 +869,7 @@
       const state = await apiRequest("/api/state", "GET");
       currentState = state;
       updateScores(state.scores);
-    } catch (err) {
+    } catch {
       setEngineOnline(false);
     }
   }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import secrets
 import socket
 import struct
 import threading
@@ -13,7 +14,8 @@ from http.server import BaseHTTPRequestHandler
 from typing import Any, Iterator
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-_MAX_FRAME_BYTES = 64 * 1024
+_MAX_FRAME_BYTES = 16 * 1024
+_MAX_MESSAGE_BYTES = 16 * 1024
 
 OP_CONTINUATION = 0x0
 OP_TEXT = 0x1
@@ -41,10 +43,12 @@ def _recv_exact(sock: socket.socket, size: int) -> bytes:
 class WebSocketConnection:
     """Connexion WebSocket full-duplex sur un socket TCP."""
 
-    def __init__(self, sock: socket.socket) -> None:
+    def __init__(self, sock: socket.socket, client_ip: str = "unknown") -> None:
         self._sock = sock
         self._send_lock = threading.Lock()
         self.closed = False
+        self.client_ip = client_ip
+        self.session_id = secrets.token_hex(16)
         self.last_seen = time.monotonic()
 
     def _send_frame(self, opcode: int, payload: bytes) -> bool:
@@ -82,6 +86,8 @@ class WebSocketConnection:
         payload = struct.pack("!H", code) + reason.encode("utf-8")[:120]
         self._send_frame(OP_CLOSE, payload)
         with self._send_lock:
+            if self.closed:
+                return
             self.closed = True
             try:
                 self._sock.shutdown(socket.SHUT_RDWR)
@@ -95,6 +101,7 @@ class WebSocketConnection:
     def iter_messages(self) -> Iterator[str]:
         """Lit les messages texte complets jusqu'a la fermeture."""
         fragments: list[bytes] = []
+        fragments_bytes = 0
         expecting_continuation = False
 
         while not self.closed:
@@ -109,6 +116,10 @@ class WebSocketConnection:
             masked = (b2 & 0x80) != 0
             length = b2 & 0x7F
 
+            if not masked:
+                self.close(1002, "Trame client non masquee")
+                break
+
             try:
                 if length == 126:
                     length = struct.unpack("!H", _recv_exact(self._sock, 2))[0]
@@ -119,13 +130,12 @@ class WebSocketConnection:
                     self.close(1009, "Message trop volumineux")
                     break
 
-                mask_key = _recv_exact(self._sock, 4) if masked else b""
+                mask_key = _recv_exact(self._sock, 4)
                 payload = _recv_exact(self._sock, length) if length > 0 else b""
             except (EOFError, OSError):
                 break
 
-            if masked:
-                payload = bytes(payload[i] ^ mask_key[i % 4] for i in range(length))
+            payload = bytes(payload[i] ^ mask_key[i % 4] for i in range(length))
 
             self.last_seen = time.monotonic()
 
@@ -140,6 +150,7 @@ class WebSocketConnection:
 
             if opcode == OP_TEXT:
                 fragments = [payload]
+                fragments_bytes = len(payload)
                 if fin:
                     try:
                         yield payload.decode("utf-8")
@@ -147,14 +158,20 @@ class WebSocketConnection:
                         self.close(1007, "UTF-8 invalide")
                         break
                     fragments = []
+                    fragments_bytes = 0
                     expecting_continuation = False
                 else:
                     expecting_continuation = True
             elif opcode == OP_CONTINUATION and expecting_continuation:
+                fragments_bytes += len(payload)
+                if fragments_bytes > _MAX_MESSAGE_BYTES:
+                    self.close(1009, "Message fragmente trop volumineux")
+                    break
                 fragments.append(payload)
                 if fin:
                     full_bytes = b"".join(fragments)
                     fragments = []
+                    fragments_bytes = 0
                     expecting_continuation = False
                     try:
                         yield full_bytes.decode("utf-8")
@@ -166,16 +183,19 @@ class WebSocketConnection:
                 break
 
 
-def try_handshake(handler: BaseHTTPRequestHandler) -> WebSocketConnection | None:
+def try_handshake(
+    handler: BaseHTTPRequestHandler,
+    client_ip: str = "unknown",
+) -> WebSocketConnection | None:
     """Effectue la negociation HTTP->WebSocket si la requete est valide."""
     upgrade = handler.headers.get("Upgrade", "").strip().lower()
     connection = handler.headers.get("Connection", "").strip().lower()
     ws_key = handler.headers.get("Sec-WebSocket-Key", "").strip()
 
-    if upgrade != "websocket" or "upgrade" not in connection or not ws_key:
+    if upgrade != "websocket" or "upgrade" not in connection or not ws_key or len(ws_key) > 64:
         return None
 
-    accept_bytes = hashlib.sha1((ws_key + _WS_GUID).encode("ascii")).digest()
+    accept_bytes = hashlib.sha1((ws_key + _WS_GUID).encode("ascii", errors="ignore")).digest()
     accept_token = base64.b64encode(accept_bytes).decode("ascii")
 
     response = (
@@ -185,8 +205,11 @@ def try_handshake(handler: BaseHTTPRequestHandler) -> WebSocketConnection | None
         f"Sec-WebSocket-Accept: {accept_token}\r\n\r\n"
     ).encode("ascii")
 
-    handler.wfile.write(response)
-    handler.wfile.flush()
+    try:
+        handler.wfile.write(response)
+        handler.wfile.flush()
+    except OSError:
+        return None
     handler.close_connection = True
     handler.connection.settimeout(None)
-    return WebSocketConnection(handler.connection)
+    return WebSocketConnection(handler.connection, client_ip=client_ip)

@@ -1,5 +1,5 @@
 CC = gcc
-CFLAGS = -std=c99 -Wall -Wextra -Werror -pedantic -Iinclude
+CFLAGS = -std=c99 -Wall -Wextra -Werror -pedantic -O2 -Iinclude
 
 TARGET = morpion
 BRIDGE_TARGET = morpion_bridge

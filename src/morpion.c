@@ -88,6 +88,14 @@ void display_grid(char grid[GRID_SIZE][GRID_SIZE]) {
 }
 
 void cell_to_coords(int cell, int *row, int *col) {
+    if (row == NULL || col == NULL) {
+        return;
+    }
+    if (cell < 1 || cell > TOTAL_CELLS) {
+        *row = 0;
+        *col = 0;
+        return;
+    }
     *row = (cell - 1) / GRID_SIZE;
     *col = (cell - 1) % GRID_SIZE;
 }

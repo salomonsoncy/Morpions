@@ -3,7 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Morpion — Moteur C99 &amp; Interface Web</title>
+  <title>Tic-Tac-Toes By Slmn</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1120'/%3E%3Ctext x='12' y='44' font-family='sans-serif' font-size='32' font-weight='800' fill='%23fb7185'%3EX%3C/text%3E%3Ctext x='33' y='44' font-family='sans-serif' font-size='32' font-weight='800' fill='%2338bdf8'%3EO%3C/text%3E%3C/svg%3E"
+  >
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -18,8 +23,11 @@
           <span class="mark-o">O</span>
         </div>
         <div>
-          <h1>Morpion</h1>
-          <p class="subtitle">Tic-Tac-Toe propulsé par le moteur C99</p>
+          <div class="brand-title-row">
+            <h1>Tic-Tac-Toes</h1>
+            <span class="brand-by">By Slmn</span>
+          </div>
+          <p class="subtitle">Morpion temps réel propulsé par le moteur C99</p>
         </div>
       </div>
       <div class="engine-pill" id="engine-status" title="Connexion avec la passerelle et le binaire C">
@@ -31,11 +39,12 @@
     <!-- Écran d'accueil / sélection du mode -->
     <section id="welcome-screen" class="card welcome-card" aria-labelledby="welcome-title">
       <div class="welcome-intro">
-        <span class="badge">Nouvelle session</span>
+        <span class="badge">Tic-Tac-Toes By Slmn</span>
         <h2 id="welcome-title">Choisissez votre mode de jeu</h2>
         <p>
           Affrontez un ami sur le même écran, défiez l'ordinateur ou jouez à distance
-          en ligne. Toutes les règles sont validées par le backend en C.
+          en ligne sur <strong>Tic-Tac-Toes By Slmn</strong>. Toutes les règles sont
+          validées par le backend en C.
         </p>
       </div>
 
@@ -68,7 +77,7 @@
           </div>
           <div class="mode-content">
             <h3>Jouer en ligne (Ami à distance)</h3>
-            <p>Créez une salle ou rejoignez un ami grâce à un code de partie.</p>
+            <p>Créez une salle sécurisée ou rejoignez un ami grâce à un code à 6 caractères.</p>
           </div>
           <span class="mode-cta">En ligne</span>
         </button>
@@ -78,17 +87,18 @@
     <!-- Sous-menu multijoueur en ligne -->
     <section id="online-menu-screen" class="card welcome-card hidden" aria-labelledby="online-menu-title">
       <div class="welcome-intro">
-        <span class="badge badge-online">Multijoueur temps réel</span>
+        <span class="badge badge-online">Multijoueur temps réel · Tic-Tac-Toes By Slmn</span>
         <h2 id="online-menu-title">Jouer en ligne avec un ami</h2>
         <p>Créez une salle pour obtenir un code d'invitation, ou entrez le code partagé par votre ami.</p>
       </div>
 
       <div class="field-group">
-        <label for="input-player-name" class="field-label">Votre pseudo (optionnel)</label>
+        <label for="input-player-name" class="field-label">Votre pseudo (2 à 20 caractères alphanumériques, optionnel)</label>
         <input
           type="text"
           id="input-player-name"
           class="text-input"
+          minlength="2"
           maxlength="20"
           placeholder="Ex : Alex"
           autocomplete="nickname"
@@ -100,7 +110,7 @@
       <div class="online-actions-grid">
         <div class="online-box">
           <h3>Héberger une partie</h3>
-          <p>Vous jouerez avec le symbole <strong class="mark-x">X</strong> et recevrez un code à partager.</p>
+          <p>Vous jouerez avec le symbole <strong class="mark-x">X</strong> et recevrez un code sécurisé à partager.</p>
           <button type="button" class="btn btn-primary btn-full" id="btn-create-room">
             Créer une partie
           </button>
@@ -108,14 +118,14 @@
 
         <form class="online-box" id="form-join-room">
           <h3>Rejoindre une partie</h3>
-          <p>Entrez le code reçu pour rejoindre en tant que <strong class="mark-o">O</strong>.</p>
+          <p>Entrez le code à 6 caractères pour rejoindre en tant que <strong class="mark-o">O</strong>.</p>
           <div class="join-row">
             <input
               type="text"
               id="input-room-code"
               class="text-input code-input"
               maxlength="6"
-              placeholder="A7K2"
+              placeholder="A7K2M9"
               autocomplete="off"
               autocapitalize="characters"
               spellcheck="false"
@@ -135,20 +145,22 @@
     <!-- Salon d'attente hôte -->
     <section id="lobby-screen" class="card welcome-card hidden" aria-labelledby="lobby-title">
       <div class="welcome-intro">
-        <span class="badge badge-online">Salle créée</span>
+        <span class="badge badge-online">Salle créée · Tic-Tac-Toes By Slmn</span>
         <h2 id="lobby-title">En attente de votre adversaire</h2>
-        <p>Partagez ce code ou le lien direct avec votre ami pour lancer la manche.</p>
+        <p>Partagez ce code ou l'invitation avec votre ami pour lancer la manche.</p>
       </div>
 
       <div class="room-code-card">
         <span class="room-code-label">Code de la salle</span>
-        <div class="room-code-value" id="lobby-room-code">----</div>
+        <div class="room-code-value" id="lobby-room-code">------</div>
         <span class="room-role-hint">Vous incarnez <strong class="mark-x">X</strong></span>
+        <p class="share-tagline" id="lobby-share-message">Rejoins ma partie sur Tic-Tac-Toes By Slmn !</p>
       </div>
 
       <div class="copy-actions">
         <button type="button" class="btn btn-primary" id="btn-copy-code">Copier le code</button>
-        <button type="button" class="btn btn-secondary" id="btn-copy-link">Copier le lien d'invitation</button>
+        <button type="button" class="btn btn-secondary" id="btn-copy-link">Copier le lien</button>
+        <button type="button" class="btn btn-secondary" id="btn-copy-invite">Copier l'invitation</button>
       </div>
 
       <div class="waiting-indicator" aria-live="polite">
@@ -195,16 +207,18 @@
 
       <!-- Plateau 3x3 -->
       <div class="board-wrapper card">
-        <div class="board" id="board" role="grid" aria-label="Grille de Morpion 3 par 3">
-          <!-- Les 9 cases sont générées/hydratées par app.js -->
+        <div class="board-stage">
+          <div class="board" id="board" role="grid" aria-label="Grille Tic-Tac-Toes 3 par 3">
+            <!-- Les 9 cases sont générées/hydratées par app.js -->
+          </div>
+          <svg class="win-strike hidden" id="win-strike" viewBox="0 0 300 300" aria-hidden="true">
+            <line id="win-strike-line" x1="0" y1="0" x2="0" y2="0" />
+          </svg>
         </div>
-        <svg class="win-strike hidden" id="win-strike" viewBox="0 0 300 300" aria-hidden="true">
-          <line id="win-strike-line" x1="0" y1="0" x2="0" y2="0" />
-        </svg>
       </div>
 
       <!-- Bannière de fin de partie / déconnexion -->
-      <div id="endgame-banner" class="endgame-panel card hidden" aria-live="polite">
+      <div id="endgame-banner" class="endgame-panel endgame-banner card hidden" aria-live="polite">
         <div class="endgame-copy">
           <span class="endgame-kicker" id="endgame-kicker">Partie terminée</span>
           <h2 id="endgame-title">Victoire du joueur X !</h2>
