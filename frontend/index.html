@@ -7,133 +7,120 @@
   <link
     rel="icon"
     type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1120'/%3E%3Ctext x='12' y='44' font-family='sans-serif' font-size='32' font-weight='800' fill='%23fb7185'%3EX%3C/text%3E%3Ctext x='33' y='44' font-family='sans-serif' font-size='32' font-weight='800' fill='%2338bdf8'%3EO%3C/text%3E%3C/svg%3E"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ffffff' stroke='%23d1d5db' stroke-width='3'/%3E%3Ctext x='11' y='44' font-family='sans-serif' font-size='30' font-weight='800' fill='%23c2410c'%3EX%3C/text%3E%3Ctext x='32' y='44' font-family='sans-serif' font-size='30' font-weight='800' fill='%236d28d9'%3EO%3C/text%3E%3C/svg%3E"
   >
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="bg-orb bg-orb-1" aria-hidden="true"></div>
-  <div class="bg-orb bg-orb-2" aria-hidden="true"></div>
-
   <main class="app-shell">
+    <!-- En-tête centré avec titre et état du moteur C -->
     <header class="app-header">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <span class="mark-x">X</span>
-          <span class="mark-o">O</span>
+      <div class="brand-center">
+        <div class="brand-title-row">
+          <span class="brand-mark" aria-hidden="true">
+            <span class="mark-x">X</span>
+            <span class="mark-sep">/</span>
+            <span class="mark-o">O</span>
+          </span>
+          <h1>Tic-Tac-Toes <span class="brand-by">By Slmn</span></h1>
         </div>
-        <div>
-          <div class="brand-title-row">
-            <h1>Tic-Tac-Toes</h1>
-            <span class="brand-by">By Slmn</span>
-          </div>
-          <p class="subtitle">Morpion temps réel propulsé par le moteur C99</p>
+        <div class="engine-pill" id="engine-status" role="status" aria-live="polite" title="État de connexion avec le moteur C99">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="engine-label">Moteur C connecté</span>
         </div>
-      </div>
-      <div class="engine-pill" id="engine-status" title="Connexion avec la passerelle et le binaire C">
-        <span class="status-dot"></span>
-        <span>Moteur C connecté</span>
       </div>
     </header>
 
-    <!-- Écran d'accueil / sélection du mode -->
-    <section id="welcome-screen" class="card welcome-card" aria-labelledby="welcome-title">
+    <!-- 1. Écran d'accueil -->
+    <section id="welcome-screen" class="screen-section" aria-labelledby="welcome-title">
       <div class="welcome-intro">
-        <span class="badge">Tic-Tac-Toes By Slmn</span>
         <h2 id="welcome-title">Choisissez votre mode de jeu</h2>
-        <p>
-          Affrontez un ami sur le même écran, défiez l'ordinateur ou jouez à distance
-          en ligne sur <strong>Tic-Tac-Toes By Slmn</strong>. Toutes les règles sont
-          validées par le backend en C.
-        </p>
+        <p>Jouez à deux en local, affrontez l'ordinateur ou défiez un ami en ligne.</p>
       </div>
 
-      <div class="mode-grid">
-        <button type="button" class="mode-card" id="btn-mode-pvp" data-mode="1">
-          <div class="mode-icon mode-icon-pvp" aria-hidden="true">
-            <span>X</span><span>vs</span><span>O</span>
-          </div>
-          <div class="mode-content">
-            <h3>Mode 2 Joueurs</h3>
-            <p>Tour par tour local : X commence, O répond.</p>
-          </div>
+      <div class="mode-grid" role="group" aria-label="Modes de jeu">
+        <button type="button" class="mode-tile" id="btn-mode-pvp" data-mode="1">
+          <span class="mode-badge" aria-hidden="true">
+            <span class="mark-x">X</span>
+            <span class="mode-vs">vs</span>
+            <span class="mark-o">O</span>
+          </span>
+          <span class="mode-title">2 Joueurs (Local)</span>
+          <span class="mode-desc">Tour par tour sur le même appareil. X commence.</span>
           <span class="mode-cta">Jouer</span>
         </button>
 
-        <button type="button" class="mode-card" id="btn-mode-cpu" data-mode="2">
-          <div class="mode-icon mode-icon-cpu" aria-hidden="true">
-            <span>X</span><span>vs</span><span>IA</span>
-          </div>
-          <div class="mode-content">
-            <h3>Contre l'ordinateur</h3>
-            <p>Affrontez l'IA en mode Facile, Moyen ou Difficile (Minimax).</p>
-          </div>
-          <span class="mode-cta">Configurer</span>
+        <button type="button" class="mode-tile" id="btn-mode-cpu" data-mode="2">
+          <span class="mode-badge" aria-hidden="true">
+            <span class="mark-x">X</span>
+            <span class="mode-vs">vs</span>
+            <span class="mark-o">IA</span>
+          </span>
+          <span class="mode-title">Contre l'IA</span>
+          <span class="mode-desc">3 niveaux de difficulté : Facile, Moyen ou Difficile.</span>
+          <span class="mode-cta">Choisir</span>
         </button>
 
-        <button type="button" class="mode-card mode-card-online" id="btn-mode-online">
-          <div class="mode-icon mode-icon-online" aria-hidden="true">
-            <span>X</span><span>vs</span><span>WEB</span>
-          </div>
-          <div class="mode-content">
-            <h3>Jouer en ligne (Ami à distance)</h3>
-            <p>Créez une salle sécurisée ou rejoignez un ami grâce à un code à 6 caractères.</p>
-          </div>
+        <button type="button" class="mode-tile" id="btn-mode-online">
+          <span class="mode-badge" aria-hidden="true">
+            <span class="mark-x">X</span>
+            <span class="mode-vs">vs</span>
+            <span class="mark-o">Web</span>
+          </span>
+          <span class="mode-title">En ligne</span>
+          <span class="mode-desc">Créez une salle privée ou rejoignez avec un code.</span>
           <span class="mode-cta">En ligne</span>
         </button>
       </div>
+
+      <div class="welcome-stats-bar">
+        <button type="button" class="btn btn-secondary" id="btn-open-stats">
+          Statistiques
+        </button>
+      </div>
     </section>
 
-    <!-- Écran de configuration Joueur vs IA -->
-    <section id="cpu-menu-screen" class="card welcome-card hidden" aria-labelledby="cpu-menu-title">
-      <div class="welcome-intro">
-        <span class="badge">Joueur vs IA · Tic-Tac-Toes By Slmn</span>
-        <h2 id="cpu-menu-title">Choisissez le niveau de l'ordinateur</h2>
-        <p>Vous jouez avec <strong class="mark-x">X</strong> et commencez la partie face à l'IA (<strong class="mark-o">O</strong>).</p>
+    <!-- 2. Préparation : Difficulté de l'IA -->
+    <section id="cpu-menu-screen" class="card panel-card hidden" aria-labelledby="cpu-menu-title">
+      <div class="panel-intro">
+        <span class="eyebrow">Mode contre l'IA</span>
+        <h2 id="cpu-menu-title">Choisissez la difficulté</h2>
+        <p>Vous jouez avec <strong class="mark-x">X</strong> face à l'IA (<strong class="mark-o">O</strong>).</p>
       </div>
 
       <div class="difficulty-grid" role="radiogroup" aria-label="Niveau de difficulté de l'IA">
-        <button type="button" class="difficulty-card" data-difficulty="easy" aria-pressed="false">
-          <div class="difficulty-head">
-            <span class="difficulty-name">Facile</span>
-            <span class="diff-pill diff-easy">Débutant</span>
-          </div>
-          <p>Coups quasi aléatoires, laisse passer des alignements et ne bloque pas systématiquement.</p>
+        <button type="button" class="difficulty-btn" data-difficulty="easy" role="radio" aria-checked="false">
+          <span class="difficulty-name">Facile</span>
+          <span class="difficulty-hint">Coups simples</span>
         </button>
 
-        <button type="button" class="difficulty-card is-selected" data-difficulty="medium" aria-pressed="true">
-          <div class="difficulty-head">
-            <span class="difficulty-name">Moyen</span>
-            <span class="diff-pill diff-medium">Équilibré</span>
-          </div>
-          <p>Joue les coups gagnants et bloque les menaces directes, mais reste faillible sur les pièges doubles.</p>
+        <button type="button" class="difficulty-btn is-selected" data-difficulty="medium" role="radio" aria-checked="true">
+          <span class="difficulty-name">Moyen</span>
+          <span class="difficulty-hint">Équilibré</span>
         </button>
 
-        <button type="button" class="difficulty-card" data-difficulty="hard" aria-pressed="false">
-          <div class="difficulty-head">
-            <span class="difficulty-name">Difficile</span>
-            <span class="diff-pill diff-hard">Minimax</span>
-          </div>
-          <p>Algorithme Minimax optimal avec profondeur. Aucune erreur : au mieux match nul.</p>
+        <button type="button" class="difficulty-btn" data-difficulty="hard" role="radio" aria-checked="false">
+          <span class="difficulty-name">Difficile</span>
+          <span class="difficulty-hint">Minimax optimal</span>
         </button>
       </div>
 
-      <div class="cpu-menu-actions">
+      <div class="panel-actions">
         <button type="button" class="btn btn-primary btn-full" id="btn-start-cpu">Lancer la partie</button>
-        <button type="button" class="btn btn-ghost" id="btn-cpu-back">Retour au menu</button>
+        <button type="button" class="btn btn-secondary btn-full" id="btn-cpu-back">Menu</button>
       </div>
     </section>
 
-    <!-- Sous-menu multijoueur en ligne -->
-    <section id="online-menu-screen" class="card welcome-card hidden" aria-labelledby="online-menu-title">
-      <div class="welcome-intro">
-        <span class="badge badge-online">Multijoueur temps réel · Tic-Tac-Toes By Slmn</span>
-        <h2 id="online-menu-title">Jouer en ligne avec un ami</h2>
-        <p>Créez une salle pour obtenir un code d'invitation, ou entrez le code partagé par votre ami.</p>
+    <!-- 3. Préparation : Multijoueur en ligne -->
+    <section id="online-menu-screen" class="card panel-card hidden" aria-labelledby="online-menu-title">
+      <div class="panel-intro">
+        <span class="eyebrow">Multijoueur en ligne</span>
+        <h2 id="online-menu-title">Créer ou rejoindre une salle</h2>
+        <p>Partagez un code à 6 caractères pour jouer à distance.</p>
       </div>
 
       <div class="field-group">
-        <label for="input-player-name" class="field-label">Votre pseudo (2 à 20 caractères alphanumériques, optionnel)</label>
+        <label for="input-player-name" class="field-label">Pseudo (optionnel, 2 à 20 caractères)</label>
         <input
           type="text"
           id="input-player-name"
@@ -149,17 +136,18 @@
 
       <div class="online-actions-grid">
         <div class="online-box">
-          <h3>Héberger une partie</h3>
-          <p>Vous jouerez avec le symbole <strong class="mark-x">X</strong> et recevrez un code sécurisé à partager.</p>
+          <h3>Créer une salle</h3>
+          <p>Vous jouez avec <strong class="mark-x">X</strong> et obtenez un code privé.</p>
           <button type="button" class="btn btn-primary btn-full" id="btn-create-room">
-            Créer une partie
+            Créer une salle
           </button>
         </div>
 
         <form class="online-box" id="form-join-room">
-          <h3>Rejoindre une partie</h3>
-          <p>Entrez le code à 6 caractères pour rejoindre en tant que <strong class="mark-o">O</strong>.</p>
+          <h3>Rejoindre une salle</h3>
+          <p>Saisissez le code à 6 caractères pour jouer <strong class="mark-o">O</strong>.</p>
           <div class="join-row">
+            <label for="input-room-code" class="sr-only">Code de la salle</label>
             <input
               type="text"
               id="input-room-code"
@@ -170,30 +158,30 @@
               autocapitalize="characters"
               spellcheck="false"
             >
-            <button type="submit" class="btn btn-secondary" id="btn-join-room">
+            <button type="submit" class="btn btn-primary" id="btn-join-room">
               Rejoindre
             </button>
           </div>
         </form>
       </div>
 
-      <div class="online-footer">
-        <button type="button" class="btn btn-ghost" id="btn-online-back">Retour au menu</button>
+      <div class="panel-actions">
+        <button type="button" class="btn btn-secondary btn-full" id="btn-online-back">Menu</button>
       </div>
     </section>
 
     <!-- Salon d'attente hôte -->
-    <section id="lobby-screen" class="card welcome-card hidden" aria-labelledby="lobby-title">
-      <div class="welcome-intro">
-        <span class="badge badge-online">Salle créée · Tic-Tac-Toes By Slmn</span>
+    <section id="lobby-screen" class="card panel-card hidden" aria-labelledby="lobby-title">
+      <div class="panel-intro">
+        <span class="eyebrow">Salle prête</span>
         <h2 id="lobby-title">En attente de votre adversaire</h2>
-        <p>Partagez ce code ou l'invitation avec votre ami pour lancer la manche.</p>
+        <p>Partagez ce code ou le lien d'invitation pour démarrer.</p>
       </div>
 
       <div class="room-code-card">
         <span class="room-code-label">Code de la salle</span>
         <div class="room-code-value" id="lobby-room-code">------</div>
-        <span class="room-role-hint">Vous incarnez <strong class="mark-x">X</strong></span>
+        <span class="room-role-hint">Vous jouez <strong class="mark-x">X</strong></span>
         <p class="share-tagline" id="lobby-share-message">Rejoins ma partie sur Tic-Tac-Toes By Slmn !</p>
       </div>
 
@@ -207,87 +195,149 @@
         <span class="waiting-dots" aria-hidden="true">
           <span></span><span></span><span></span>
         </span>
-        <span>En attente de votre ami...</span>
+        <span>En attente du second joueur...</span>
       </div>
 
-      <div class="online-footer">
-        <button type="button" class="btn btn-ghost" id="btn-lobby-cancel">Annuler</button>
+      <div class="panel-actions">
+        <button type="button" class="btn btn-secondary btn-full" id="btn-lobby-cancel">Menu</button>
       </div>
     </section>
 
-    <!-- Écran de jeu principal (Local & En ligne) -->
+    <!-- 4 & 5. Écran de partie (score et tour en haut, grille au centre, actions en bas) -->
     <section id="game-screen" class="game-layout hidden" aria-label="Zone de jeu">
-      <!-- Tableau des scores -->
-      <div class="scoreboard card" aria-label="Scores de la session">
-        <div class="score-tile score-x" id="score-card-x">
-          <span class="score-label" id="score-label-x">Joueur X</span>
-          <strong class="score-value" id="score-x">0</strong>
-        </div>
-        <div class="score-tile score-draw">
-          <span class="score-label">Matchs nuls</span>
-          <strong class="score-value" id="score-draws">0</strong>
-        </div>
-        <div class="score-tile score-o" id="score-card-o">
-          <span class="score-label" id="score-label-o">
-            Joueur O
-          </span>
-          <span class="ai-diff-badge hidden" id="ai-diff-badge">Moyen</span>
-          <strong class="score-value" id="score-o">0</strong>
-        </div>
-      </div>
-
-      <!-- Barre d'état & actions -->
-      <div class="status-bar card">
-        <div class="turn-indicator" id="turn-indicator" aria-live="polite">
-          <span class="turn-chip" id="turn-chip">X</span>
-          <span id="turn-text">Tour du joueur X</span>
-        </div>
-        <div class="mode-tag" id="active-mode-label">Mode 2 Joueurs</div>
-      </div>
-
-      <!-- Sélecteur rapide de niveau en mode IA -->
-      <div id="cpu-difficulty-bar" class="cpu-diff-bar card hidden" aria-label="Changer de difficulté IA">
-        <span class="cpu-diff-bar-label">Niveau IA :</span>
-        <div class="cpu-diff-pills">
-          <button type="button" class="cpu-diff-btn" data-difficulty="easy">Facile</button>
-          <button type="button" class="cpu-diff-btn is-active" data-difficulty="medium">Moyen</button>
-          <button type="button" class="cpu-diff-btn" data-difficulty="hard">Difficile</button>
-        </div>
-      </div>
-
-      <!-- Bannière d'erreur / déconnexion -->
-      <div id="feedback-banner" class="feedback-banner hidden" role="alert"></div>
-
-      <!-- Plateau 3x3 -->
-      <div class="board-wrapper card">
-        <div class="board-stage">
-          <div class="board" id="board" role="grid" aria-label="Grille Tic-Tac-Toes 3 par 3">
-            <!-- Les 9 cases sont générées/hydratées par app.js -->
+      <!-- Haut : Score et tour -->
+      <div class="game-top">
+        <div class="scoreboard card" aria-label="Scores de la session">
+          <div class="score-tile score-x" id="score-card-x">
+            <span class="score-label" id="score-label-x">Joueur X</span>
+            <strong class="score-value" id="score-x">0</strong>
           </div>
-          <svg class="win-strike hidden" id="win-strike" viewBox="0 0 300 300" aria-hidden="true">
-            <line id="win-strike-line" x1="0" y1="0" x2="0" y2="0" />
-          </svg>
+          <div class="score-tile score-draw">
+            <span class="score-label">Nuls</span>
+            <strong class="score-value" id="score-draws">0</strong>
+          </div>
+          <div class="score-tile score-o" id="score-card-o">
+            <span class="score-label" id="score-label-o">Joueur O</span>
+            <span class="ai-diff-badge hidden" id="ai-diff-badge">Moyen</span>
+            <strong class="score-value" id="score-o">0</strong>
+          </div>
+        </div>
+
+        <div class="status-bar card">
+          <div class="turn-indicator" id="turn-indicator" aria-live="polite">
+            <span class="turn-chip is-x" id="turn-chip">X</span>
+            <span id="turn-text">Tour du joueur X</span>
+          </div>
+          <div class="mode-tag" id="active-mode-label">2 Joueurs</div>
+        </div>
+
+        <div id="feedback-banner" class="feedback-banner hidden" role="alert"></div>
+      </div>
+
+      <!-- Centre : Grille 3x3 carrée et centrée -->
+      <div class="board-center">
+        <div class="board-wrapper card">
+          <div class="board-stage">
+            <div class="board" id="board" role="grid" aria-label="Grille 3 par 3"></div>
+            <svg class="win-strike hidden" id="win-strike" viewBox="0 0 300 300" aria-hidden="true">
+              <line id="win-strike-line" x1="0" y1="0" x2="0" y2="0" />
+            </svg>
+          </div>
         </div>
       </div>
 
-      <!-- Bannière de fin de partie / déconnexion -->
-      <div id="endgame-banner" class="endgame-panel endgame-banner card hidden" aria-live="polite">
-        <div class="endgame-copy">
-          <span class="endgame-kicker" id="endgame-kicker">Partie terminée</span>
-          <h2 id="endgame-title">Victoire du joueur X !</h2>
+      <!-- Bas : Fin de partie & actions à portée du pouce -->
+      <div class="game-bottom">
+        <div id="endgame-banner" class="endgame-panel card hidden" aria-live="polite">
+          <div class="endgame-copy">
+            <span class="endgame-kicker" id="endgame-kicker">Partie terminée</span>
+            <h2 id="endgame-title">Victoire du joueur X !</h2>
+          </div>
+          <div class="endgame-actions">
+            <button type="button" class="btn btn-primary" id="btn-replay">Rejouer</button>
+            <button type="button" class="btn btn-secondary" id="btn-end-menu">Menu</button>
+          </div>
         </div>
-        <div class="endgame-actions">
-          <button type="button" class="btn btn-primary" id="btn-replay">Rejouer</button>
-          <button type="button" class="btn btn-secondary" id="btn-end-change-mode">Changer de mode</button>
+
+        <div id="cpu-difficulty-bar" class="cpu-diff-bar card hidden" aria-label="Changer la difficulté de l'IA">
+          <span class="cpu-diff-bar-label">Niveau IA</span>
+          <div class="cpu-diff-pills">
+            <button type="button" class="cpu-diff-btn" data-difficulty="easy">Facile</button>
+            <button type="button" class="cpu-diff-btn is-active" data-difficulty="medium">Moyen</button>
+            <button type="button" class="cpu-diff-btn" data-difficulty="hard">Difficile</button>
+          </div>
+        </div>
+
+        <footer class="controls-bar" aria-label="Actions de partie">
+          <button type="button" class="btn btn-secondary" id="btn-new-game">Nouvelle partie</button>
+          <button type="button" class="btn btn-secondary" id="btn-reset-scores">Réinitialiser scores</button>
+          <button type="button" class="btn btn-secondary" id="btn-change-mode">Menu</button>
+        </footer>
+      </div>
+    </section>
+
+    <!-- 6. Écran des statistiques (localStorage) -->
+    <section id="stats-screen" class="card panel-card hidden" aria-labelledby="stats-title">
+      <div class="stats-header">
+        <div>
+          <span class="eyebrow">Appareil local</span>
+          <h2 id="stats-title">Statistiques</h2>
+          <p class="stats-note">Conservées sur cet appareil uniquement. Les parties abandonnées ne sont pas comptées.</p>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btn-stats-back">Menu</button>
+      </div>
+
+      <!-- Mise en avant du/des meilleur(s) jour(s) -->
+      <div class="top-day-highlight" id="top-day-card">
+        <span class="top-day-kicker">Jour(s) avec le plus de victoires</span>
+        <strong class="top-day-value" id="stat-top-weekday">—</strong>
+        <span class="top-day-sub" id="stat-top-weekday-count">Aucune victoire enregistrée</span>
+      </div>
+
+      <!-- Indicateurs clés -->
+      <div class="kpi-grid">
+        <div class="kpi-tile">
+          <span class="kpi-label">Parties jouées</span>
+          <strong class="kpi-value" id="stat-total-games">0</strong>
+        </div>
+        <div class="kpi-tile kpi-x">
+          <span class="kpi-label">Victoires X</span>
+          <strong class="kpi-value" id="stat-wins-x">0</strong>
+        </div>
+        <div class="kpi-tile kpi-o">
+          <span class="kpi-label">Victoires O</span>
+          <strong class="kpi-value" id="stat-wins-o">0</strong>
+        </div>
+        <div class="kpi-tile kpi-ai">
+          <span class="kpi-label">Victoires IA</span>
+          <strong class="kpi-value" id="stat-wins-ai">0</strong>
+        </div>
+        <div class="kpi-tile kpi-draw">
+          <span class="kpi-label">Matchs nuls</span>
+          <strong class="kpi-value" id="stat-draws">0</strong>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Série en cours</span>
+          <strong class="kpi-value" id="stat-current-streak">0</strong>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Meilleure série</span>
+          <strong class="kpi-value" id="stat-best-streak">0</strong>
         </div>
       </div>
 
-      <!-- Contrôles persistants -->
-      <footer class="controls-bar">
-        <button type="button" class="btn btn-secondary" id="btn-new-game">Nouvelle partie</button>
-        <button type="button" class="btn btn-ghost" id="btn-change-mode">Changer de mode</button>
-        <button type="button" class="btn btn-ghost" id="btn-reset-scores">Réinitialiser les scores</button>
-      </footer>
+      <!-- Victoires par jour de la semaine -->
+      <div class="stats-panel">
+        <div class="stats-panel-head">
+          <h3>Victoires par jour de la semaine</h3>
+          <span class="stats-panel-hint">Les égalités sont toutes mises en avant</span>
+        </div>
+        <div class="weekday-list" id="weekday-chart" aria-label="Victoires par jour de la semaine"></div>
+      </div>
+
+      <div class="stats-footer">
+        <button type="button" class="btn btn-secondary" id="btn-reset-stats">Réinitialiser les statistiques</button>
+      </div>
     </section>
   </main>
 
