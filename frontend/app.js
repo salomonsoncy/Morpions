@@ -6,6 +6,18 @@
   const MODE_ONLINE = 3;
   const ROOM_CODE_LENGTH = 6;
   const BRAND_NAME = "Tic-Tac-Toes By Slmn";
+  const STATS_STORAGE_KEY = "ttt_slmn_stats_v2";
+  const MAX_RECORDED_GAME_IDS = 150;
+
+  const WEEKDAY_LABELS = [
+    "Lundi",
+    "Mardi",
+    "Mercredi",
+    "Jeudi",
+    "Vendredi",
+    "Samedi",
+    "Dimanche"
+  ];
 
   const DIFFICULTY_LABELS = {
     easy: "Facile",
@@ -15,15 +27,18 @@
 
   const elements = {
     engineStatus: document.getElementById("engine-status"),
+
     welcomeScreen: document.getElementById("welcome-screen"),
     cpuMenuScreen: document.getElementById("cpu-menu-screen"),
     onlineMenuScreen: document.getElementById("online-menu-screen"),
     lobbyScreen: document.getElementById("lobby-screen"),
     gameScreen: document.getElementById("game-screen"),
+    statsScreen: document.getElementById("stats-screen"),
 
     btnModePvp: document.getElementById("btn-mode-pvp"),
     btnModeCpu: document.getElementById("btn-mode-cpu"),
     btnModeOnline: document.getElementById("btn-mode-online"),
+    btnOpenStats: document.getElementById("btn-open-stats"),
 
     btnStartCpu: document.getElementById("btn-start-cpu"),
     btnCpuBack: document.getElementById("btn-cpu-back"),
@@ -63,10 +78,24 @@
     endgameKicker: document.getElementById("endgame-kicker"),
     endgameTitle: document.getElementById("endgame-title"),
     btnReplay: document.getElementById("btn-replay"),
-    btnEndChangeMode: document.getElementById("btn-end-change-mode"),
+    btnEndMenu: document.getElementById("btn-end-menu"),
     btnNewGame: document.getElementById("btn-new-game"),
+    btnResetScores: document.getElementById("btn-reset-scores"),
     btnChangeMode: document.getElementById("btn-change-mode"),
-    btnResetScores: document.getElementById("btn-reset-scores")
+
+    btnStatsBack: document.getElementById("btn-stats-back"),
+    btnResetStats: document.getElementById("btn-reset-stats"),
+    topDayCard: document.getElementById("top-day-card"),
+    statTopWeekday: document.getElementById("stat-top-weekday"),
+    statTopWeekdayCount: document.getElementById("stat-top-weekday-count"),
+    statTotalGames: document.getElementById("stat-total-games"),
+    statWinsX: document.getElementById("stat-wins-x"),
+    statWinsO: document.getElementById("stat-wins-o"),
+    statWinsAi: document.getElementById("stat-wins-ai"),
+    statDraws: document.getElementById("stat-draws"),
+    statCurrentStreak: document.getElementById("stat-current-streak"),
+    statBestStreak: document.getElementById("stat-best-streak"),
+    weekdayChart: document.getElementById("weekday-chart")
   };
 
   let activeMode = MODE_PVP;
@@ -75,14 +104,33 @@
   let previousGrid = Array(9).fill(" ");
   let isBusy = false;
   let cpuAnimationTimer = null;
+  let resetStatsConfirmTimer = null;
 
-  /* Etat du mode multijoueur en ligne */
+  /* Identifiant de manche courant pour garantir le comptage unique des parties terminées */
+  let currentGameId = null;
+  let hasRecordedCurrentGame = false;
+  let gameCounter = 0;
+
+  /* État du mode multijoueur en ligne */
   let ws = null;
   let wsKeepAliveTimer = null;
   let mySymbol = null;
   let currentRoomCode = null;
   let opponentLeft = false;
   let connectionLost = false;
+
+  /* ======================================================================
+     Utilitaires généraux & accessibilité
+     ====================================================================== */
+  function prefersReducedMotion() {
+    return typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function nextGameId(prefix) {
+    gameCounter += 1;
+    return `${prefix}-${Date.now()}-${gameCounter}-${Math.random().toString(36).slice(2, 8)}`;
+  }
 
   function sanitizeClientName(rawName) {
     if (typeof rawName !== "string") {
@@ -98,13 +146,329 @@
       .trim();
   }
 
+  function toNonNegInt(value) {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+  }
+
+  /* ======================================================================
+     Statistiques locales (localStorage)
+     ====================================================================== */
+  function createDefaultStats() {
+    return {
+      version: 2,
+      totalGames: 0,
+      winsX: 0,
+      winsO: 0,
+      winsAI: 0,
+      draws: 0,
+      currentStreak: 0,
+      bestStreak: 0,
+      winsByWeekday: [0, 0, 0, 0, 0, 0, 0],
+      recordedGameIds: []
+    };
+  }
+
+  function loadStats() {
+    const fallback = createDefaultStats();
+    try {
+      const raw = localStorage.getItem(STATS_STORAGE_KEY);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return fallback;
+
+      const weekdays = Array.isArray(parsed.winsByWeekday) && parsed.winsByWeekday.length === 7
+        ? parsed.winsByWeekday.map(toNonNegInt)
+        : [0, 0, 0, 0, 0, 0, 0];
+
+      const recordedIds = Array.isArray(parsed.recordedGameIds)
+        ? parsed.recordedGameIds.filter((id) => typeof id === "string").slice(-MAX_RECORDED_GAME_IDS)
+        : [];
+
+      const currentStreak = toNonNegInt(parsed.currentStreak);
+      const bestStreak = Math.max(currentStreak, toNonNegInt(parsed.bestStreak));
+
+      return {
+        version: 2,
+        totalGames: toNonNegInt(parsed.totalGames),
+        winsX: toNonNegInt(parsed.winsX),
+        winsO: toNonNegInt(parsed.winsO),
+        winsAI: toNonNegInt(parsed.winsAI),
+        draws: toNonNegInt(parsed.draws),
+        currentStreak,
+        bestStreak,
+        winsByWeekday: weekdays,
+        recordedGameIds: recordedIds
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveStats(stats) {
+    try {
+      localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(stats));
+    } catch {
+      /* Stockage local indisponible ou quota atteint */
+    }
+  }
+
+  function getDeviceWeekdayIndex() {
+    // Date.getDay(): 0 = Dimanche, 1 = Lundi ... 6 = Samedi -> 0 = Lundi ... 6 = Dimanche
+    return (new Date().getDay() + 6) % 7;
+  }
+
+  function recordFinishedGame(state, mode, gameId) {
+    if (!state || hasRecordedCurrentGame) {
+      return;
+    }
+    if (state.status !== "won" && state.status !== "draw") {
+      return;
+    }
+
+    let effectiveGameId = gameId;
+    if (mode === MODE_ONLINE && state.code && state.scores && Array.isArray(state.grid)) {
+      const roundTotal =
+        toNonNegInt(state.scores.X) +
+        toNonNegInt(state.scores.O) +
+        toNonNegInt(state.scores.draws);
+      effectiveGameId = `online-${state.code}-${roundTotal}-${state.grid.join("")}`;
+    }
+    if (!effectiveGameId) {
+      return;
+    }
+
+    const stats = loadStats();
+    if (stats.recordedGameIds.includes(effectiveGameId)) {
+      hasRecordedCurrentGame = true;
+      return;
+    }
+
+    hasRecordedCurrentGame = true;
+    stats.recordedGameIds.push(effectiveGameId);
+    if (stats.recordedGameIds.length > MAX_RECORDED_GAME_IDS) {
+      stats.recordedGameIds = stats.recordedGameIds.slice(-MAX_RECORDED_GAME_IDS);
+    }
+
+    stats.totalGames += 1;
+
+    if (state.status === "draw") {
+      stats.draws += 1;
+      stats.currentStreak = 0;
+    } else if (state.status === "won" && (state.winner === "X" || state.winner === "O")) {
+      const winner = state.winner;
+      const isAiWin = mode === MODE_CPU && winner === "O";
+      const isOnlineLoss = mode === MODE_ONLINE && mySymbol && winner !== mySymbol;
+      const countsForDeviceWin = !isAiWin && !isOnlineLoss;
+
+      if (isAiWin) {
+        stats.winsAI += 1;
+      } else if (winner === "X") {
+        stats.winsX += 1;
+      } else {
+        stats.winsO += 1;
+      }
+
+      if (countsForDeviceWin) {
+        const dayIdx = getDeviceWeekdayIndex();
+        stats.winsByWeekday[dayIdx] += 1;
+        stats.currentStreak += 1;
+        if (stats.currentStreak > stats.bestStreak) {
+          stats.bestStreak = stats.currentStreak;
+        }
+      } else {
+        stats.currentStreak = 0;
+      }
+    }
+
+    saveStats(stats);
+  }
+
+  function renderStatsScreen() {
+    const stats = loadStats();
+
+    elements.statTotalGames.textContent = String(stats.totalGames);
+    elements.statWinsX.textContent = String(stats.winsX);
+    elements.statWinsO.textContent = String(stats.winsO);
+    elements.statWinsAi.textContent = String(stats.winsAI);
+    elements.statDraws.textContent = String(stats.draws);
+    elements.statCurrentStreak.textContent = String(stats.currentStreak);
+    elements.statBestStreak.textContent = String(stats.bestStreak);
+
+    const maxWins = stats.winsByWeekday.reduce((max, count) => Math.max(max, count), 0);
+    const topDays = [];
+    if (maxWins > 0) {
+      stats.winsByWeekday.forEach((count, idx) => {
+        if (count === maxWins) {
+          topDays.push(WEEKDAY_LABELS[idx]);
+        }
+      });
+    }
+
+    if (topDays.length === 0) {
+      elements.topDayCard.classList.add("is-empty");
+      elements.statTopWeekday.textContent = "—";
+      elements.statTopWeekdayCount.textContent = "Aucune victoire enregistrée";
+    } else {
+      elements.topDayCard.classList.remove("is-empty");
+      elements.statTopWeekday.textContent = topDays.join(", ");
+      const winUnit = maxWins > 1 ? "victoires" : "victoire";
+      const tieSuffix = topDays.length > 1 ? " (égalité)" : "";
+      elements.statTopWeekdayCount.textContent = `${maxWins} ${winUnit}${tieSuffix}`;
+    }
+
+    elements.weekdayChart.replaceChildren();
+    WEEKDAY_LABELS.forEach((dayName, idx) => {
+      const wins = stats.winsByWeekday[idx] || 0;
+      const isTop = maxWins > 0 && wins === maxWins;
+      const pct = maxWins > 0 ? Math.round((wins / maxWins) * 100) : 0;
+
+      const row = document.createElement("div");
+      row.className = isTop ? "weekday-row is-top-day" : "weekday-row";
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "weekday-name";
+      nameEl.textContent = dayName;
+
+      const track = document.createElement("div");
+      track.className = "weekday-track";
+      track.setAttribute("aria-hidden", "true");
+
+      const fill = document.createElement("div");
+      fill.className = "weekday-fill";
+      fill.style.width = `${pct}%`;
+      track.appendChild(fill);
+
+      const countWrap = document.createElement("span");
+      countWrap.className = "weekday-count-wrap";
+
+      const countVal = document.createElement("span");
+      countVal.textContent = String(wins);
+      countWrap.appendChild(countVal);
+
+      if (isTop) {
+        const tag = document.createElement("span");
+        tag.className = "weekday-top-tag";
+        tag.textContent = "Record";
+        countWrap.appendChild(tag);
+      }
+
+      row.appendChild(nameEl);
+      row.appendChild(track);
+      row.appendChild(countWrap);
+      elements.weekdayChart.appendChild(row);
+    });
+  }
+
+  function resetStatsConfirmation() {
+    if (resetStatsConfirmTimer !== null) {
+      clearTimeout(resetStatsConfirmTimer);
+      resetStatsConfirmTimer = null;
+      saveStats(createDefaultStats());
+      elements.btnResetStats.dataset.confirming = "false";
+      elements.btnResetStats.textContent = "Statistiques réinitialisées";
+      renderStatsScreen();
+      setTimeout(() => {
+        if (elements.btnResetStats.dataset.confirming !== "true") {
+          elements.btnResetStats.textContent = "Réinitialiser les statistiques";
+        }
+      }, 1800);
+      return;
+    }
+
+    elements.btnResetStats.dataset.confirming = "true";
+    elements.btnResetStats.textContent = "Confirmer la réinitialisation ?";
+    resetStatsConfirmTimer = setTimeout(() => {
+      resetStatsConfirmTimer = null;
+      elements.btnResetStats.dataset.confirming = "false";
+      elements.btnResetStats.textContent = "Réinitialiser les statistiques";
+    }, 4000);
+  }
+
+  /* ======================================================================
+     Navigation entre écrans
+     ====================================================================== */
+  function hideAllScreens() {
+    elements.welcomeScreen.classList.add("hidden");
+    elements.cpuMenuScreen.classList.add("hidden");
+    elements.onlineMenuScreen.classList.add("hidden");
+    elements.lobbyScreen.classList.add("hidden");
+    elements.gameScreen.classList.add("hidden");
+    elements.statsScreen.classList.add("hidden");
+  }
+
+  function showScreen(screenEl) {
+    hideAllScreens();
+    screenEl.classList.remove("hidden");
+  }
+
+  function showWelcomeScreen() {
+    if (cpuAnimationTimer !== null) {
+      clearTimeout(cpuAnimationTimer);
+      cpuAnimationTimer = null;
+    }
+    leaveOnlineSession();
+    isBusy = false;
+    currentState = null;
+    currentGameId = null;
+    hasRecordedCurrentGame = false;
+    clearError();
+    clearOnlineError();
+    showScreen(elements.welcomeScreen);
+  }
+
+  function showCpuMenuScreen() {
+    clearError();
+    setSelectedDifficulty(selectedCpuDifficulty);
+    showScreen(elements.cpuMenuScreen);
+  }
+
+  function showOnlineMenuScreen() {
+    clearOnlineError();
+    showScreen(elements.onlineMenuScreen);
+  }
+
+  function showLobbyScreen(roomCode) {
+    clearOnlineError();
+    elements.lobbyRoomCode.textContent = roomCode;
+    elements.lobbyShareMessage.textContent = `Rejoins ma partie sur ${BRAND_NAME} ! (Code : ${roomCode})`;
+    showScreen(elements.lobbyScreen);
+  }
+
+  function showGameScreen() {
+    showScreen(elements.gameScreen);
+  }
+
+  function showStatsScreen() {
+    renderStatsScreen();
+    showScreen(elements.statsScreen);
+  }
+
+  function setSelectedDifficulty(difficulty) {
+    if (!Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, difficulty)) {
+      return;
+    }
+    selectedCpuDifficulty = difficulty;
+    document.querySelectorAll(".difficulty-btn").forEach((btn) => {
+      const match = btn.dataset.difficulty === difficulty;
+      btn.classList.toggle("is-selected", match);
+      btn.setAttribute("aria-checked", match ? "true" : "false");
+    });
+    document.querySelectorAll(".cpu-diff-btn").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.difficulty === difficulty);
+    });
+  }
+
+  /* ======================================================================
+     Plateau & rendu SVG
+     ====================================================================== */
   function createSymbolSvg(symbol, animate) {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("viewBox", "0 0 100 100");
+    svg.setAttribute("aria-hidden", "true");
     svg.classList.add("symbol-svg");
     if (animate) {
-      svg.classList.add("pop-in", "animate-draw");
+      svg.classList.add("pop-in");
     }
 
     if (symbol === "X") {
@@ -135,6 +499,33 @@
     return svg;
   }
 
+  function handleBoardKeyDown(event, cellNum) {
+    const row = Math.floor((cellNum - 1) / 3);
+    const col = (cellNum - 1) % 3;
+    let dr = 0;
+    let dc = 0;
+
+    if (event.key === "ArrowRight") dc = 1;
+    else if (event.key === "ArrowLeft") dc = -1;
+    else if (event.key === "ArrowDown") dr = 1;
+    else if (event.key === "ArrowUp") dr = -1;
+    else return;
+
+    event.preventDefault();
+    const cells = elements.board.querySelectorAll(".cell");
+    let r = row;
+    let c = col;
+    for (let step = 0; step < 3; step += 1) {
+      r = (r + dr + 3) % 3;
+      c = (c + dc + 3) % 3;
+      const target = cells[r * 3 + c];
+      if (target && !target.disabled) {
+        target.focus();
+        return;
+      }
+    }
+  }
+
   function buildBoardCells() {
     elements.board.replaceChildren();
     for (let cell = 1; cell <= 9; cell += 1) {
@@ -145,70 +536,9 @@
       btn.setAttribute("role", "gridcell");
       btn.setAttribute("aria-label", `Case ${cell}`);
       btn.addEventListener("click", () => handleCellClick(cell));
+      btn.addEventListener("keydown", (event) => handleBoardKeyDown(event, cell));
       elements.board.appendChild(btn);
     }
-  }
-
-  function hideAllScreens() {
-    elements.welcomeScreen.classList.add("hidden");
-    elements.cpuMenuScreen.classList.add("hidden");
-    elements.onlineMenuScreen.classList.add("hidden");
-    elements.lobbyScreen.classList.add("hidden");
-    elements.gameScreen.classList.add("hidden");
-  }
-
-  function setSelectedDifficulty(difficulty) {
-    if (!Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, difficulty)) {
-      return;
-    }
-    selectedCpuDifficulty = difficulty;
-    document.querySelectorAll(".difficulty-card").forEach((card) => {
-      const match = card.dataset.difficulty === difficulty;
-      card.classList.toggle("is-selected", match);
-      card.setAttribute("aria-pressed", match ? "true" : "false");
-    });
-    document.querySelectorAll(".cpu-diff-btn").forEach((btn) => {
-      btn.classList.toggle("is-active", btn.dataset.difficulty === difficulty);
-    });
-  }
-
-  function showCpuMenuScreen() {
-    clearError();
-    setSelectedDifficulty(selectedCpuDifficulty);
-    hideAllScreens();
-    elements.cpuMenuScreen.classList.remove("hidden");
-  }
-
-  function showWelcomeScreen() {
-    if (cpuAnimationTimer !== null) {
-      clearTimeout(cpuAnimationTimer);
-      cpuAnimationTimer = null;
-    }
-    leaveOnlineSession();
-    isBusy = false;
-    clearError();
-    clearOnlineError();
-    hideAllScreens();
-    elements.welcomeScreen.classList.remove("hidden");
-  }
-
-  function showOnlineMenuScreen() {
-    clearOnlineError();
-    hideAllScreens();
-    elements.onlineMenuScreen.classList.remove("hidden");
-  }
-
-  function showLobbyScreen(roomCode) {
-    clearOnlineError();
-    elements.lobbyRoomCode.textContent = roomCode;
-    elements.lobbyShareMessage.textContent = `Rejoins ma partie sur ${BRAND_NAME} ! (Code : ${roomCode})`;
-    hideAllScreens();
-    elements.lobbyScreen.classList.remove("hidden");
-  }
-
-  function showGameScreen() {
-    hideAllScreens();
-    elements.gameScreen.classList.remove("hidden");
   }
 
   async function apiRequest(endpoint, method = "GET", payload = null) {
@@ -230,7 +560,7 @@
   }
 
   function setEngineOnline(online) {
-    const labelEl = elements.engineStatus.querySelector("span:last-child");
+    const labelEl = elements.engineStatus.querySelector(".engine-label");
     if (online) {
       elements.engineStatus.classList.remove("offline");
       if (labelEl) labelEl.textContent = "Moteur C connecté";
@@ -329,6 +659,7 @@
           btn.classList.add("is-playable", state.currentPlayer === "X" ? "hover-x" : "hover-o");
           const ghost = document.createElement("span");
           ghost.className = "cell-ghost";
+          ghost.setAttribute("aria-hidden", "true");
           ghost.appendChild(createSymbolSvg(state.currentPlayer, false));
           btn.appendChild(ghost);
         } else if (state.status === "playing" && (!isMyTurn || isDisconnected)) {
@@ -348,13 +679,15 @@
     previousGrid = [...grid];
   }
 
-  function updateControlsVisibility(state) {
+  function updateControlsVisibility(state, isEndgame) {
     const isOnline = activeMode === MODE_ONLINE;
     const isCpu = !isOnline && state && state.mode === MODE_CPU;
-    elements.btnNewGame.classList.toggle("hidden", isOnline);
-    elements.btnResetScores.classList.toggle("hidden", isOnline);
+
     elements.cpuDifficultyBar.classList.toggle("hidden", !isCpu);
-    elements.btnChangeMode.textContent = isOnline ? "Quitter la salle" : "Changer de mode";
+    elements.btnNewGame.classList.toggle("hidden", isOnline || isEndgame);
+    elements.btnResetScores.classList.toggle("hidden", isOnline);
+    elements.btnChangeMode.classList.toggle("hidden", isEndgame);
+    elements.btnChangeMode.textContent = isOnline ? "Quitter (Menu)" : "Menu";
   }
 
   function renderStatusAndEndgame(state, forceThinking = false) {
@@ -366,28 +699,31 @@
         : selectedCpuDifficulty;
     const diffLabel = DIFFICULTY_LABELS[activeDiff] || "Moyen";
 
-    updateControlsVisibility(state);
+    const isDisconnected = isOnline && (opponentLeft || connectionLost);
+    const isEndgame = !forceThinking && (isDisconnected || state.status === "won" || state.status === "draw");
+
+    updateControlsVisibility(state, isEndgame);
 
     if (isCpuMode) {
       setSelectedDifficulty(activeDiff);
       elements.aiDiffBadge.textContent = diffLabel;
-      elements.aiDiffBadge.className = `ai-diff-badge is-${activeDiff}`;
+      elements.aiDiffBadge.classList.remove("hidden");
     } else {
-      elements.aiDiffBadge.className = "ai-diff-badge hidden";
+      elements.aiDiffBadge.classList.add("hidden");
     }
 
     if (isOnline && state.players) {
       const nameX = state.players.X || "Joueur 1";
       const nameO = state.players.O || "Joueur 2";
-      elements.activeModeLabel.textContent = `En ligne · Salle ${state.code}`;
+      elements.activeModeLabel.textContent = `Salle ${state.code}`;
       elements.scoreLabelX.textContent = mySymbol === "X" ? `${nameX} (Vous · X)` : `${nameX} (X)`;
       elements.scoreLabelO.textContent = mySymbol === "O" ? `${nameO} (Vous · O)` : `${nameO} (O)`;
     } else {
       elements.activeModeLabel.textContent = isCpuMode
-        ? `Contre l'IA · ${diffLabel}`
-        : "Mode 2 Joueurs";
+        ? `IA · ${diffLabel}`
+        : "2 Joueurs";
       elements.scoreLabelX.textContent = "Joueur X";
-      elements.scoreLabelO.textContent = isCpuMode ? "Ordinateur (O)" : "Joueur O";
+      elements.scoreLabelO.textContent = isCpuMode ? "IA (O)" : "Joueur O";
     }
 
     elements.scoreCardX.classList.remove("active-turn-x");
@@ -396,14 +732,14 @@
     if (forceThinking) {
       elements.turnChip.textContent = "O";
       elements.turnChip.className = "turn-chip is-o";
-      elements.turnText.textContent = "L'ordinateur réfléchit...";
+      elements.turnText.textContent = "L'IA réfléchit...";
       elements.scoreCardO.classList.add("active-turn-o");
       elements.endgameBanner.classList.add("hidden");
       renderWinningStrike([]);
       return;
     }
 
-    if (isOnline && (opponentLeft || connectionLost)) {
+    if (isDisconnected) {
       elements.turnChip.textContent = "!";
       elements.turnChip.className = "turn-chip is-done";
       elements.turnText.textContent = connectionLost
@@ -413,18 +749,18 @@
       elements.endgameBanner.classList.add("is-draw");
       elements.endgameKicker.textContent = "Session terminée";
       elements.endgameTitle.textContent = connectionLost
-        ? "La connexion au serveur a été interrompue."
+        ? "Connexion perdue avec le serveur."
         : "Votre adversaire a quitté la partie.";
       elements.btnReplay.classList.add("hidden");
       elements.btnReplay.disabled = true;
-      elements.btnEndChangeMode.textContent = "Retour à l'accueil";
+      elements.btnEndMenu.textContent = "Menu";
       return;
     }
 
     elements.btnReplay.classList.remove("hidden");
     elements.btnReplay.disabled = false;
-    elements.btnReplay.textContent = isOnline ? "Rejouer (Revanche)" : "Rejouer";
-    elements.btnEndChangeMode.textContent = isOnline ? "Quitter la salle" : "Changer de mode";
+    elements.btnReplay.textContent = isOnline ? "Revanche" : "Rejouer";
+    elements.btnEndMenu.textContent = "Menu";
 
     if (state.status === "playing") {
       const player = state.currentPlayer;
@@ -436,10 +772,10 @@
           elements.turnText.textContent = `C'est votre tour (${player})`;
         } else {
           const oppName = state.players[player] || `Joueur ${player}`;
-          elements.turnText.textContent = `Tour de ${oppName} (${player})...`;
+          elements.turnText.textContent = `Tour de ${oppName} (${player})`;
         }
       } else if (isCpuMode && player === "O") {
-        elements.turnText.textContent = "Tour de l'ordinateur (O)";
+        elements.turnText.textContent = "Tour de l'IA (O)";
       } else {
         elements.turnText.textContent = `Tour du joueur ${player}`;
       }
@@ -464,10 +800,10 @@
         const winName = state.players[state.winner] || `Joueur ${state.winner}`;
         winnerText =
           state.winner === mySymbol
-            ? `Vous avez gagné (${winName}) !`
+            ? `Vous avez gagné (${winName} · ${state.winner}) !`
             : `Victoire de ${winName} (${state.winner}) !`;
       } else if (isCpuMode && state.winner === "O") {
-        winnerText = "Victoire de l'ordinateur (O) !";
+        winnerText = `Victoire de l'IA (${diffLabel}) !`;
       }
 
       elements.turnText.textContent = winnerText;
@@ -478,18 +814,21 @@
     } else {
       elements.turnText.textContent = "Match nul !";
       elements.endgameKicker.textContent = "Grille complète";
-      elements.endgameTitle.textContent = "Match nul ! Aucun gagnant.";
+      elements.endgameTitle.textContent = "Match nul !";
       elements.endgameBanner.classList.remove("hidden");
       elements.endgameBanner.classList.add("is-draw");
       renderWinningStrike([]);
     }
   }
 
-  function renderFullState(state) {
+  function renderFullState(state, shouldRecordStats = false) {
     currentState = state;
     updateScores(state.scores);
     renderBoard(state);
     renderStatusAndEndgame(state);
+    if (shouldRecordStats && (state.status === "won" || state.status === "draw")) {
+      recordFinishedGame(state, activeMode, currentGameId);
+    }
   }
 
   /* ======================================================================
@@ -510,11 +849,13 @@
     clearError();
     try {
       previousGrid = Array(9).fill(" ");
+      currentGameId = nextGameId(mode === MODE_CPU ? "cpu" : "pvp");
+      hasRecordedCurrentGame = false;
       const body = mode === MODE_CPU ? { mode, difficulty: selectedCpuDifficulty } : { mode };
       const state = await apiRequest("/api/new-game", "POST", body);
       isBusy = false;
       showGameScreen();
-      renderFullState(state);
+      renderFullState(state, false);
     } catch (err) {
       isBusy = false;
       setEngineOnline(false);
@@ -533,7 +874,7 @@
     try {
       const nextState = await apiRequest("/api/move", "POST", { cell });
 
-      if (nextState.mode === MODE_CPU && nextState.computerMove !== null) {
+      if (nextState.mode === MODE_CPU && nextState.computerMove !== null && !prefersReducedMotion()) {
         const intermediateGrid = [...nextState.grid];
         intermediateGrid[nextState.computerMove - 1] = " ";
 
@@ -544,11 +885,11 @@
         cpuAnimationTimer = setTimeout(() => {
           cpuAnimationTimer = null;
           isBusy = false;
-          renderFullState(nextState);
-        }, 240);
+          renderFullState(nextState, true);
+        }, 200);
       } else {
         isBusy = false;
-        renderFullState(nextState);
+        renderFullState(nextState, true);
       }
     } catch (err) {
       isBusy = false;
@@ -627,9 +968,9 @@
             showOnlineError("La connexion avec le serveur a été interrompue.");
           } else if (!elements.gameScreen.classList.contains("hidden")) {
             connectionLost = true;
-            showError("Connexion perdue avec le serveur. Veuillez retourner à l'accueil.");
+            showError("Connexion perdue avec le serveur. Veuillez retourner au menu.");
             if (currentState) {
-              renderFullState(currentState);
+              renderFullState(currentState, false);
             }
           }
         }
@@ -678,7 +1019,7 @@
           activeSocket.close(1000, "Annule");
         }
       } catch {
-        /* Fermeture silencieuse sans erreur console */
+        /* Fermeture silencieuse */
       }
     }
   }
@@ -722,6 +1063,8 @@
       connectionLost = false;
       previousGrid = Array(9).fill(" ");
       currentState = msg.room;
+      currentGameId = nextGameId(`online-${msg.roomCode}`);
+      hasRecordedCurrentGame = false;
       showLobbyScreen(msg.roomCode);
       return;
     }
@@ -733,6 +1076,9 @@
       opponentLeft = false;
       connectionLost = false;
       previousGrid = Array(9).fill(" ");
+      currentState = null;
+      currentGameId = nextGameId(`online-${msg.roomCode}`);
+      hasRecordedCurrentGame = false;
       return;
     }
 
@@ -741,10 +1087,12 @@
       const isNewRound =
         !currentState ||
         (currentState.status !== "playing" && room.status === "playing") ||
-        room.grid.every((cell) => cell === " ");
+        (room.status === "playing" && room.grid.every((cell) => cell === " ") && !currentGameId);
 
       if (isNewRound) {
         previousGrid = Array(9).fill(" ");
+        currentGameId = nextGameId(`online-${room.code}`);
+        hasRecordedCurrentGame = false;
       }
 
       isBusy = false;
@@ -754,7 +1102,7 @@
       activeMode = MODE_ONLINE;
       currentRoomCode = room.code;
       showGameScreen();
-      renderFullState(room);
+      renderFullState(room, true);
       return;
     }
 
@@ -763,7 +1111,7 @@
       opponentLeft = true;
       showError(typeof msg.message === "string" ? msg.message : "Votre adversaire a quitté la partie.");
       if (currentState) {
-        renderFullState(currentState);
+        renderFullState(currentState, false);
       }
     }
   }
@@ -834,8 +1182,8 @@
       if (!sendWs({ type: "move", cell })) {
         isBusy = false;
         connectionLost = true;
-        showError("Connexion perdue avec le serveur. Veuillez retourner à l'accueil.");
-        renderFullState(currentState);
+        showError("Connexion perdue avec le serveur. Veuillez retourner au menu.");
+        renderFullState(currentState, false);
       }
       return;
     }
@@ -849,10 +1197,14 @@
     elements.btnModePvp.addEventListener("click", () => startLocalGame(MODE_PVP));
     elements.btnModeCpu.addEventListener("click", showCpuMenuScreen);
     elements.btnModeOnline.addEventListener("click", showOnlineMenuScreen);
+    elements.btnOpenStats.addEventListener("click", showStatsScreen);
 
-    document.querySelectorAll(".difficulty-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        setSelectedDifficulty(card.dataset.difficulty);
+    elements.btnStatsBack.addEventListener("click", showWelcomeScreen);
+    elements.btnResetStats.addEventListener("click", resetStatsConfirmation);
+
+    document.querySelectorAll(".difficulty-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setSelectedDifficulty(btn.dataset.difficulty);
       });
     });
     elements.btnStartCpu.addEventListener("click", () => {
@@ -915,7 +1267,7 @@
             elements.btnReplay.disabled = false;
             connectionLost = true;
             if (currentState) {
-              renderFullState(currentState);
+              renderFullState(currentState, false);
             }
           }
         }
@@ -924,7 +1276,7 @@
       }
     });
     elements.btnChangeMode.addEventListener("click", showWelcomeScreen);
-    elements.btnEndChangeMode.addEventListener("click", showWelcomeScreen);
+    elements.btnEndMenu.addEventListener("click", showWelcomeScreen);
     elements.btnResetScores.addEventListener("click", handleResetScores);
 
     window.addEventListener("pagehide", () => {
